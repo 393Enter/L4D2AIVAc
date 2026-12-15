@@ -1,6 +1,6 @@
 # L4D2AIVAc / Bot Brain
 
-用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.0**。
+用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.1**。
 
 > **说明**：本项目部分代码由 AI 生成，部分实现思路或投掷物相关逻辑可能借鉴或贴近社区既有 Mod 的常见写法，但具体出处与原作者已难以考证。如涉及未声明的既有代码或版权/协议争议，请通过 Issue 联系核实、修改或移除。本项目按现状提供，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
 
@@ -20,7 +20,7 @@
 | VPK | [`BotBrain.vpk`](BotBrain.vpk) | `Left 4 Dead 2\left4dead2\addons\BotBrain.vpk` |
 | 散装 VScript | [`scripts/vscripts/mapspawn_addon.nut`](scripts/vscripts/mapspawn_addon.nut) 和 [`scripts/vscripts/bot_brain.nut`](scripts/vscripts/bot_brain.nut) | `Left 4 Dead 2\left4dead2\scripts\vscripts\` |
 
-当前版本的完整归档：[`releases/v1.8.0/`](releases/v1.8.0/)
+当前版本的完整归档：[`releases/v1.8.1/`](releases/v1.8.1/)
 
 ## 导入游戏（二选一）
 
@@ -51,6 +51,11 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 
 本机当前示例路径：`D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\...`
 
+## 1.8.1 改动
+
+- **修复 AI 放下油桶后悬空、没有物理模拟**：旧流程直接 `ClearParent` 后改坐标，被挂在背包上的 `weapon_gascan` 会停在原地（`movetype=0`）。现在改为通过游戏原生的机器人取桶/丢桶流程（`Use` → `DropItem`）放下，引擎会恢复物理模拟，油桶正常落地。机器人短暂进入持桶状态后立即丢下，原有主武器不会丢失。
+- 搬运方式仍是背包挂点；放下过程只短暂冻结机器人，不会重新启用此前停用的 AI 接管逻辑。
+
 ## 1.8.0 改动
 
 - **修复 G 键完全没反应**：旧版在地图加载时、玩家实体还没生成就执行 `bind g "+alt1"`，游戏返回 `no player`，但绑定标志已经置位，之后不再重试。现在会等人类幸存者出现后才绑定 G。
@@ -68,12 +73,13 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 - 准星附近没有可标记物时轮盘仍会显示“没有可标记物 松开取消”；请对准目标后再按一次 G。
 - 轮盘只对由人类控制、处于可操作状态的幸存者生效。Scavenge 中如果宿主当前在感染者/旁观队，需要先成为幸存者。
 - 1.7.1 起，机器人把油桶送到目标旁或标记点后会直接放下；L4D2 不会自动灌油，仍需幸存者捡起油桶并对发电机/汽车按使用键。
+- 1.8.1 起，放桶使用游戏原生 `Use` → `DropItem` 流程恢复物理模拟，油桶会落到地面而不再悬空。
 
 更完整的操作、功能和故障排查见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 
 ## 当前实际会接管的操作
 
-- G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、遇敌放下/推开/清理/重捡、到点放下）
+- G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、遇敌放下/推开/清理/重捡、到点通过原生取桶/丢桶流程放下并恢复物理）
 - 自动捡投掷物并投掷、G 手动标记投掷物
 - 通过 `sb_max_team_melee_weapons` 允许原生 AI 捡近战武器
 
@@ -98,13 +104,14 @@ docs/INSTALL.md
 docs/USER_GUIDE.md
 docs/RELEASING.md
 releases/v1.7.1/...
-releases/v1.8.0/BotBrain.vpk
-releases/v1.8.0/addoninfo.txt
-releases/v1.8.0/scripts/vscripts/bot_brain.nut
-releases/v1.8.0/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.0/README.md
+releases/v1.8.0/...
+releases/v1.8.1/BotBrain.vpk
+releases/v1.8.1/addoninfo.txt
+releases/v1.8.1/scripts/vscripts/bot_brain.nut
+releases/v1.8.1/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.1/README.md
 ```
 
-- 根目录文件 = 当前最新版 1.8.0
+- 根目录文件 = 当前最新版 1.8.1
 - `releases/v<版本>/` = 该版本的归档副本，不再修改
 - 每次新功能/修复都会同步根目录、新增 `releases/` 副本，并更新 `CHANGELOG.md` 和版本 tag（见 [`docs/RELEASING.md`](docs/RELEASING.md)）

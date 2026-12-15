@@ -1,6 +1,6 @@
 # 安装与导入游戏
 
-适用版本：1.8.0
+适用版本：1.8.1
 
 ## 游戏需要加载的文件
 
@@ -28,8 +28,8 @@ scripts/vscripts/bot_brain.nut
 版本归档中的对应位置：
 
 ```text
-releases/v1.8.0/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.0/scripts/vscripts/bot_brain.nut
+releases/v1.8.1/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.1/scripts/vscripts/bot_brain.nut
 ```
 
 ### VPK
@@ -136,8 +136,9 @@ VPK 卸载：删除
 - 入口使用 `mapspawn_addon.nut`，不会覆盖其他 Add-on 常用的 `director_base_addon.nut`。但如果有另一个模组也使用 `mapspawn_addon.nut`（例如 3100078837 Melee Frenzy），入口可能冲突，需要合并；如果控制台里没有 `[Bot Brain] script loaded`，请优先检查这一点。Melee Frenzy 的脚本本身也包含 bot 控制逻辑。
 - 模组在检测到人类幸存者后会执行 `bind g "+alt1"`，会覆盖你原来的 G 键绑定。
 - G 键轮盘只对由人类控制的幸存者生效。
-- 1.8.0 默认采用原版 AI 模式：普通战斗/移动、坦克、土雷、跟随、目标转火、换弹切枪、避栓狙/草叉和安全屋自疗都交还原生 AI；模组只接管 G 油桶任务、投掷物拾取/投掷和近战拾取。详见 [`USER_GUIDE.md`](USER_GUIDE.md)。
+- 1.8.x 默认采用原版 AI 模式：普通战斗/移动、坦克、土雷、跟随、目标转火、换弹切枪、避栓狙/草叉和安全屋自疗都交还原生 AI；模组只接管 G 油桶任务、投掷物拾取/投掷和近战拾取。详见 [`USER_GUIDE.md`](USER_GUIDE.md)。
 - 1.7.1 的机器人会把油桶送到加油点旁后直接放下，**不会自动使用加油点灌油**；灌油仍需幸存者自己捡起油桶，对着发电机/汽车按使用键。
+- 1.8.1 起，放桶改用游戏原生 `Use` → `DropItem` 流程，油桶会正常落地、不再悬空；机器人只会短暂把桶拿进武器槽然后丢下，不会丢失主武器。
 - 1.7.0 的实验性自动倒油代码仍在源码里，但默认关闭（`GasAutoPour = false`）。普通使用不需要修改。把 `VanillaAIMode` 改成 `false` 可以恢复旧的坦克/土雷/跟随/换弹/避狙/自疗实现，但不建议和其他 AI 插件同时使用。
 - 本模组是 VScript，不包含模型、材质、粒子或贴图。控制台里的 `Particles: Missing`、`KeyValues Error`、`missmatched parent bones` 等报错来自其他自定义内容/武器/角色插件，与 Bot Brain 无关。
 - 完整的玩法和功能说明见 [`USER_GUIDE.md`](USER_GUIDE.md)。

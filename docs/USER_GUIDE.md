@@ -1,10 +1,14 @@
 # Bot Brain - 更聪明的 L4D2 机器人
 
-版本 1.8.0
+版本 1.8.1
 
 > **说明**：本项目部分代码由 AI 生成，部分实现思路或投掷物相关逻辑可能借鉴或贴近社区既有 Mod 的常见写法，但具体出处与原作者已难以考证。如涉及未声明的既有代码或版权/协议争议，请通过 Issue 联系核实、修改或移除。本项目按现状提供，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
 
-1.8.0 的主要改动：
+1.8.1 的主要改动：
+
+- **修复 AI 放下油桶后悬空、没有物理模拟**：旧流程直接 `ClearParent` 后再 `SetOrigin`，被挂在背包上的 `weapon_gascan` 会停在原地（`movetype=0`）。现在改为让机器人执行游戏原生的取桶/丢桶流程（`Use` → `DropItem`），由引擎恢复物理模拟，油桶会正常落到地面。搬运仍使用背包挂点，放下过程只短暂冻结机器人。
+
+1.8.0 已包含的改动：
 
 - 修复 **G 键完全没反应**。旧版在地图加载时、玩家实体还没生成就执行 `bind g "+alt1"`，游戏报 `Cannot execute "bind g "+alt1"", no player`，但模组已经把这个绑定标记为完成，之后不再重试，所以整张图 G 都未生效。现在会等人类幸存者出现后才绑定。
 - 在人类幸存者处于可操作状态时，G 键轮盘现在**始终会打开**；没对准可标记物时也会显示轮盘，标题提示“没有可标记物 松开取消”，默认项改成取消，不再像“没反应”一样。目标搜索距离也从 700 增加到 1200，角度放宽到约 26°。
@@ -48,7 +52,7 @@ D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\
 - 轮盘只对由人类控制的幸存者生效。Scavenge 里如果宿主在感染者/旁观队，需要先成为幸存者；没有人类幸存者时也不会绑定 G。
 - 在控制台输入 `bind g` 应能看到 `"g" = "+alt1"`。如果没看到，说明模组没有成功绑定或被其他脚本改掉了。
 
-## 1.8.0 还会接管的行为
+## 1.8.x 还会接管的行为
 
 只有下面这些：
 
@@ -58,7 +62,7 @@ D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\
 
 除这些任务执行期间外，模组不会给机器人发送移动、开火或目标选择指令。任务结束时仍会清理自己按下的强制按键并让原生 AI 接手。
 
-## 1.8.0 停用的行为
+## 1.8.x 停用的行为
 
 以下旧逻辑默认全部停用，交还原版机器人 AI：
 
@@ -79,11 +83,13 @@ D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\
 - 没有标记放置点时，默认目标是离玩家最近的 `point_prop_use_target`（`spawnflags = 1`），例如 The Passing 的发电机或 Dead Center 的赛车。
 - 已有油桶任务时按 G：标记放置点、默认目标或取消。
 - 机器人到达后只把油桶放下，不按使用键；游戏不会因为桶在发电机/汽车旁就自动灌油，必须由幸存者捡起油桶并使用加油点。
+- 1.8.1 起，放桶时不再手动 `ClearParent` 后强行改坐标，而是让机器人用游戏原生的取桶/丢桶流程把桶变回物理道具；放下后油桶会正常落到地面，不会再悬空。
 
-## 测试记录（1.8.0）
+## 测试记录（1.8.1）
 
 本地 listen server，加载全部 37 个 addon，Debug 打开：
 
+- **放下油桶的物理**：旧版直接 `ClearParent` 后油桶 `movetype=0`、停在半空；改为原生 `Use` → `DropItem` 后，油桶正常下落并停在地面。对比测试中机器人拿桶/放桶期间主武器仍在 `m_hMyWeapons`，放下后自动切回原武器且没有新增掉落武器。`c6m3_port` 完整送桶测试出现 `native drop use sent` → `native drop item sent` → 订单清除，没有走 fallback/timeout。
 - **G 绑定**：旧版在玩家生成前发送 `bind`，日志出现 `Cannot execute "bind g "+alt1"", no player`；现在改为等人类幸存者出现后再发送。测试中 `WheelBindSent=true`，执行 `host_writeconfig` 后配置文件里出现 `bind "g" "+alt1"`，不再出现 no player 错误。
 - **无目标轮盘**：在安全屋、准星附近没有油桶/投掷物时模拟按下 `+alt1`，轮盘打开，`NoTarget=true`、默认项为取消；松开后关闭。
 - **有目标轮盘**：在 `c6m3_port` 放置油桶、模拟 G 后，轮盘识别到油桶并创建油桶任务；机器人完成取桶、背包携带、运送到目标旁、放下油桶并结束任务。测试使用 `+alt1`（和绑定后的 G 键相同输入）模拟。
@@ -94,7 +100,7 @@ D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\
 
 - 本模组是 VScript，不包含模型、材质、粒子或贴图。控制台中类似 `Particles: Missing`、`KeyValues Error`、`missmatched parent bones` 的报错来自其他自定义内容/武器/角色插件，与 Bot Brain 无关。
 - 入口文件使用 `mapspawn_addon.nut`。如果同时启用了另一个也使用 `mapspawn_addon.nut` 的插件，可能只有一个入口生效；控制台看不到 `[Bot Brain] script loaded` 时请检查入口冲突。
-- 你启用的 `3100078837`（Melee Frenzy）脚本里也包含 bot 相关控制逻辑（例如强制射击/武器处理）。如果 1.8.0 停用本模组的大部分接管后，机器人仍偶尔不集火或不开火，可以临时禁用该插件对照测试。
+- 你启用的 `3100078837`（Melee Frenzy）脚本里也包含 bot 相关控制逻辑（例如强制射击/武器处理）。如果 1.8.x 停用本模组的大部分接管后，机器人仍偶尔不集火或不开火，可以临时禁用该插件对照测试。
 - 如果控制台出现 `[Bot Brain] ERROR` 或 `AN ERROR HAS OCCURED`，把 `left4dead2\console.log`（启动参数加 `-condebug`）发给我。
 
 ## 卸载
@@ -116,4 +122,4 @@ Left 4 Dead 2\left4dead2\addons\BotBrain.vpk
 
 仓库：[https://github.com/393Enter/L4D2AIVAc](https://github.com/393Enter/L4D2AIVAc)
 
-每个版本在 `releases/v<版本>/` 保存一份副本；当前版本为 1.8.0。历史改动见仓库的 [CHANGELOG](https://github.com/393Enter/L4D2AIVAc/blob/main/CHANGELOG.md)。
+每个版本在 `releases/v<版本>/` 保存一份副本；当前版本为 1.8.1。历史改动见仓库的 [CHANGELOG](https://github.com/393Enter/L4D2AIVAc/blob/main/CHANGELOG.md)。

@@ -1,8 +1,8 @@
 "AddonInfo"
 {
 	AddonTitle		"Bot Brain - Smarter Survivor Bots"
-	AddonVersion	"1.8.0"
-	AddonDescription	"Bot Brain adds a G-held wheel for manually marking gas cans and throwables, plus manual gas delivery: the nearest eligible bot carries the can on its back, follows the player, drops it to shove and clear nearby infected before re-picking it, and finally drops it beside a marked point or the nearest generator/car (a survivor still has to pick it up and use the fuel point). Bots also pick up/throw grenades and pick up melee weapons. In 1.8.0 all other bot behavior is left to the native AI: tank handling, pipe-bomb handling, following, suppression, reload weapon switching, sniper/pitchfork avoidance and saferoom healing are disabled by default (VanillaAIMode). The G key binding now waits for a human player to exist, and the wheel always opens even without an item under the crosshair."
+	AddonVersion	"1.8.1"
+	AddonDescription	"Bot Brain adds a G-held wheel for manually marking gas cans and throwables, plus manual gas delivery: the nearest eligible bot carries the can on its back, follows the player, drops it to shove and clear nearby infected before re-picking it, and finally drops it beside a marked point or the nearest generator/car (a survivor still has to pick it up and use the fuel point). Bots also pick up/throw grenades and pick up melee weapons. In 1.8.x all other bot behavior is left to the native AI: tank handling, pipe-bomb handling, following, suppression, reload weapon switching, sniper/pitchfork avoidance and saferoom healing are disabled by default (VanillaAIMode). The G key binding waits for a human player to exist, and the wheel always opens even without an item under the crosshair. In 1.8.1 dropped gas cans are released through the engine's Use/DropItem path, so they fall with normal physics instead of floating after a parented backpack can is detached."
 	AddonAuthor		"Bot Brain"
 	AddonSteamAppID	550
 

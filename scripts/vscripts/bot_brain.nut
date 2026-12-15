@@ -1,6 +1,6 @@
 // Bot Brain - survivor bot quality-of-life improvements for L4D2.
 //
-// 1.8.0 "vanilla AI" mode (VanillaAIMode = true):
+// 1.8.x "vanilla AI" mode (VanillaAIMode = true):
 // Ordinary bot movement and combat are left to the native AI. The mod only
 // takes over for explicit item tasks: G-wheel marked gas cans/throwables,
 // throwable pickup and use, and melee weapon pickup. Tank handling, pipe-bomb
@@ -25,6 +25,11 @@
 //     the can down there. It does not operate the fueling point itself: the game
 //     still requires a survivor to pick the can up and use the generator/car.
 //     Automatic gas-can fetching is disabled.
+//   * 1.8.1 physical gas-can drop: a parented backpack prop has no physics
+//     simulation and ClearParent alone leaves its movetype at 0. Drops now
+//     convert the can through the bot's weapon slot (Use) and call the engine's
+//     DropItem, which restores the physical prop; jobs are tracked in
+//     GasDropJobs.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
@@ -36,10 +41,10 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.0"
+	Version = "1.8.1"
 	Debug = false
 
-	// 1.8.0: leave normal bot movement/combat to the native AI. Only explicit
+	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
 	// item tasks (G wheel, gas, throwables, melee pickup) remain active. Set
 	// false to restore the old tank/pipe-bomb/follow/suppression/reload-defense,
 	// sniper-avoidance and saferoom-heal helpers.
@@ -49,6 +54,7 @@ Msg("[Bot Brain] script loaded\n");
 	Busy = {}
 	Suppressed = {}
 	ErrorsShown = {}
+	GasDropJobs = {}
 
 	GasOrder = null
 	ThrowOrder = null
@@ -206,6 +212,9 @@ Msg("[Bot Brain] script loaded\n");
 	GasHurtWindow = 0.8
 	GasDropCooldown = 3.0
 	GasDropBlacklistTime = 1.5
+	GasDropUseTimeout = 1.2
+	GasDropUseRetry = 0.25
+	GasDropReleaseTimeout = 1.0
 	GasDeliverPlayerRadius = 350.0
 	GasCarryCommandInterval = 0.75
 	PickupIdlePlayerRadius = 150.0
@@ -990,35 +999,243 @@ if ("BotBrainDebugOverride" in getroottable())
 		st.DropPos = dropPos;
 	}
 
-	// A backpack can is only parented; an engine-inventory can also needs
-	// DropItem so no stale slot keeps it attached.
-	if (parentedToBot)
-	{
-		try { DoEntFire("!self", "ClearParent", "", 0, null, gas); } catch (e) {}
-	}
+	local now = Time();
+	local gasIdx = gas.GetEntityIndex();
+	local job = null;
+	if (gasIdx in ::BotBrain.GasDropJobs)
+		job = ::BotBrain.GasDropJobs[gasIdx];
 
 	if (ownedByBot)
 	{
-		try { b.DropItem("weapon_gascan"); } catch (e) { ::BotBrain.ErrorOnce("drop_gascan", e); }
-
-		// Defensive fallback for a stale owner after DropItem.
-		if (gas.IsValid())
+		// Let the engine drop the can. DropItem is what restores the physical
+		// move-type; clearing the parent manually leaves a floating prop.
+		try { b.DropItem("weapon_gascan"); } catch (e2) { ::BotBrain.ErrorOnce("drop_gascan", e2); }
+		if (job == null)
 		{
-			local owner2 = null;
-			try { owner2 = gas.GetOwnerEntity(); } catch (e2) { owner2 = null; }
-			if (owner2 != null && owner2.IsValid() &&
-				owner2.GetEntityIndex() == b.GetEntityIndex())
+			job = {
+				Bot = b,
+				BotIdx = b.GetEntityIndex(),
+				Gas = gas,
+				GasIdx = gasIdx,
+				DropPos = dropPos,
+				Stage = "release",
+				StartedAt = now,
+				LastUseAt = now,
+				ReleaseAt = now,
+				LastDropAt = now
+			};
+			::BotBrain.GasDropJobs[gasIdx] <- job;
+		}
+		else
+		{
+			job.DropPos = dropPos;
+			job.Stage = "release";
+			job.ReleaseAt = now;
+			job.LastDropAt = now;
+		}
+		::BotBrain.Log("gas: native drop item requested for " + ::BotBrain.SafePlayerName(b));
+		return;
+	}
+
+	if (parentedToBot)
+	{
+		if (job == null)
+		{
+			job = {
+				Bot = b,
+				BotIdx = b.GetEntityIndex(),
+				Gas = gas,
+				GasIdx = gasIdx,
+				DropPos = dropPos,
+				Stage = "use",
+				StartedAt = now,
+				LastUseAt = 0.0,
+				ReleaseAt = 0.0,
+				LastDropAt = 0.0
+			};
+			::BotBrain.GasDropJobs[gasIdx] <- job;
+			try
 			{
-				try { NetProps.SetPropEntity(gas, "m_hOwnerEntity", null); } catch (e3) {}
-				try { DoEntFire("!self", "ClearParent", "", 0, null, gas); } catch (e4) {}
+				DoEntFire("!self", "Use", "", 0, b, gas);
+				job.LastUseAt = now;
+				::BotBrain.Log("gas: native drop use sent for " + ::BotBrain.SafePlayerName(b));
 			}
+			catch (e3) { ::BotBrain.ErrorOnce("drop_gas_use", e3); }
+		}
+		else
+		{
+			job.DropPos = dropPos;
+		}
+	}
+};
+
+::BotBrain.FallbackDropGasCan <- function (job)
+{
+	if (job == null)
+		return;
+	local gas = job.Gas;
+	local b = job.Bot;
+	if (gas == null || !gas.IsValid())
+		return;
+
+	if (b != null && b.IsValid() && IsPlayerABot(b))
+	{
+		local owner = null;
+		try { owner = gas.GetOwnerEntity(); } catch (e) { owner = null; }
+		if (owner != null && owner.IsValid() &&
+			owner.GetEntityIndex() == b.GetEntityIndex())
+		{
+			try { b.DropItem("weapon_gascan"); } catch (e2) { ::BotBrain.ErrorOnce("drop_fallback_item", e2); }
 		}
 	}
 
 	if (gas.IsValid())
 	{
-		try { gas.SetOrigin(dropPos); } catch (e5) {}
+		local owner2 = null;
+		try { owner2 = gas.GetOwnerEntity(); } catch (e3) { owner2 = null; }
+		if (owner2 != null && owner2.IsValid() &&
+			b != null && b.IsValid() &&
+			owner2.GetEntityIndex() == b.GetEntityIndex())
+		{
+			try { NetProps.SetPropEntity(gas, "m_hOwnerEntity", null); } catch (e4) {}
+		}
+		try { DoEntFire("!self", "ClearParent", "", 0, null, gas); } catch (e5) {}
+		if (job.DropPos != null)
+			try { gas.SetOrigin(job.DropPos); } catch (e6) {}
 	}
+};
+
+::BotBrain.UpdateGasDropJobs <- function (now)
+{
+	if (::BotBrain.GasDropJobs == null)
+		return;
+	local remove = [];
+	foreach (gasIdx, job in ::BotBrain.GasDropJobs)
+	{
+		local gas = job.Gas;
+		local b = job.Bot;
+		if (gas == null || !gas.IsValid())
+		{
+			remove.append(gasIdx);
+			continue;
+		}
+
+		local owner = null;
+		local parent = null;
+		try { owner = gas.GetOwnerEntity(); } catch (e) { owner = null; }
+		try { parent = gas.GetMoveParent(); } catch (e2) { parent = null; }
+		local botValid = (b != null && b.IsValid());
+		local botDead = true;
+		if (botValid)
+		{
+			try { botDead = b.IsDead(); } catch (e3) { botDead = false; }
+		}
+		local ownerIsBot = (owner != null && owner.IsValid() &&
+			botValid && owner.GetEntityIndex() == b.GetEntityIndex());
+		local parentIsBot = (parent != null && parent.IsValid() &&
+			botValid && parent.GetEntityIndex() == b.GetEntityIndex());
+
+		if (job.Stage == "use")
+		{
+			if (ownerIsBot)
+			{
+				if (botDead)
+				{
+					::BotBrain.FallbackDropGasCan(job);
+					remove.append(gasIdx);
+					continue;
+				}
+				try { b.DropItem("weapon_gascan"); } catch (e4) { ::BotBrain.ErrorOnce("drop_job_item", e4); }
+				job.Stage = "release";
+				job.ReleaseAt = now;
+				job.LastDropAt = now;
+				::BotBrain.Log("gas: native drop item sent for " + ::BotBrain.SafePlayerName(b));
+				continue;
+			}
+			if (owner != null && owner.IsValid())
+			{
+				// Someone else took it; do not try to steal it back.
+				remove.append(gasIdx);
+				continue;
+			}
+			if (!botValid || botDead)
+			{
+				::BotBrain.FallbackDropGasCan(job);
+				remove.append(gasIdx);
+				continue;
+			}
+			if (parent == null || !parent.IsValid())
+			{
+				// The engine already released it (for example, a native pickup
+				// followed by a native drop). Done.
+				if (job.DropPos != null)
+					try { gas.SetOrigin(job.DropPos); } catch (e5) {}
+				remove.append(gasIdx);
+				continue;
+			}
+			if (!parentIsBot)
+			{
+				remove.append(gasIdx);
+				continue;
+			}
+			if ((now - job.StartedAt) > ::BotBrain.GasDropUseTimeout)
+			{
+				::BotBrain.Log("gas: native drop use timeout; falling back");
+				::BotBrain.FallbackDropGasCan(job);
+				remove.append(gasIdx);
+				continue;
+			}
+			if ((now - job.LastUseAt) >= ::BotBrain.GasDropUseRetry)
+			{
+				try
+				{
+					DoEntFire("!self", "Use", "", 0, b, gas);
+					job.LastUseAt = now;
+				}
+				catch (e6) {}
+			}
+			continue;
+		}
+
+		// Stage: release. DropItem has already been requested.
+		if (owner == null && (parent == null || !parent.IsValid()))
+		{
+			if (job.DropPos != null)
+				try { gas.SetOrigin(job.DropPos); } catch (e7) {}
+			remove.append(gasIdx);
+			continue;
+		}
+		if (owner != null && owner.IsValid() && !ownerIsBot)
+		{
+			remove.append(gasIdx);
+			continue;
+		}
+		if (parent != null && parent.IsValid() && !parentIsBot)
+		{
+			remove.append(gasIdx);
+			continue;
+		}
+		if (!botValid || botDead)
+		{
+			::BotBrain.FallbackDropGasCan(job);
+			remove.append(gasIdx);
+			continue;
+		}
+		if (ownerIsBot && (now - job.LastDropAt) >= ::BotBrain.GasDropUseRetry)
+		{
+			try { b.DropItem("weapon_gascan"); } catch (e8) {}
+			job.LastDropAt = now;
+		}
+		if ((now - job.ReleaseAt) > ::BotBrain.GasDropReleaseTimeout)
+		{
+			::BotBrain.Log("gas: native drop release timeout; falling back");
+			::BotBrain.FallbackDropGasCan(job);
+			remove.append(gasIdx);
+		}
+	}
+
+	foreach (gasIdx in remove)
+		delete ::BotBrain.GasDropJobs[gasIdx];
 };
 
 // Pick up a ground gas can onto the survivor's backpack. Keeping the prop
@@ -1608,6 +1825,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	// abort on the same tick the bot is hit.
 	try { ::BotBrain.UpdateReloadDefense(surv, now); } catch (e) { ::BotBrain.ErrorOnce("reload_defense", e); }
 	try { ::BotBrain.ProcessBusy(now); } catch (e) { ::BotBrain.ErrorOnce("process_busy", e); }
+	try { ::BotBrain.UpdateGasDropJobs(now); } catch (e) { ::BotBrain.ErrorOnce("gas_drop_jobs", e); }
 	if (!::BotBrain.VanillaAIMode)
 	{
 		try { ::BotBrain.UpdateTankBehavior(surv, now); } catch (e) { ::BotBrain.ErrorOnce("tank_behavior", e); }
@@ -6683,6 +6901,9 @@ if ("BotBrainDebugOverride" in getroottable())
 		::BotBrain.ClearGasButtons(st);
 		if (::BotBrain.IsHoldingGasCan(bot, gas))
 		{
+			// Hold the bot still while the engine's Use/DropItem transaction
+			// converts the parented backpack prop back into a physical can.
+			::BotBrain.SetStateFrozen(st, true);
 			::BotBrain.DropGasCan(st);
 			st.Phase = "drop_wait";
 			st.PhaseStart = now;
@@ -6697,7 +6918,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	{
 		if (("DropPending" in st) && st.DropPending)
 		{
-			if ((now - st.PhaseStart) > 1.5)
+			if ((now - st.PhaseStart) > 2.5)
 			{
 				::BotBrain.Log("gas: drop placement timeout by " + bot.GetPlayerName());
 				::BotBrain.ClearGasButtons(st);
@@ -7226,6 +7447,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	try { ::BotBrain.ClearManualOrdersOnReset(); } catch (e) {}
 	::BotBrain.GasOrder = null;
 	::BotBrain.ThrowOrder = null;
+	::BotBrain.GasDropJobs = {};
 	::BotBrain.WheelThinker = null;
 	::BotBrain.WheelBindSent = false;
 	::BotBrain.MarkerCounter = 0;
