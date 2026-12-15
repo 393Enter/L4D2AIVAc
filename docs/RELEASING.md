@@ -23,7 +23,7 @@
    - 放入和根目录相同的四个文件
    - 放入一份 `README.md` 版本说明
    - 以后只读，不覆盖旧归档
-6. 打版本 tag，例如 `v1.8.2`
+6. 打版本 tag，例如 `v1.8.3`
 7. 提交时不要带入 `build/` 下的测试探针、`console.log`、截图等临时文件。
 8. 更新根目录 README 前先拉取仓库当前版本，保留用户后续新增的说明/免责声明（尤其是 README 顶部的 AI 说明）；不要整段覆盖掉。
 
@@ -42,11 +42,11 @@ releases/v<版本号>/
   README.md
 ```
 
-- `releases/v1.7.1/`、`releases/v1.8.0/`、`releases/v1.8.1/` 和 `releases/v1.8.2/` 是目前已有的归档。
-- 以后发布 1.8.3、1.9.0 等新版本时，按同样结构新增目录。
+- `releases/v1.7.1/`、`releases/v1.8.0/`、`releases/v1.8.1/`、`releases/v1.8.2/` 和 `releases/v1.8.3/` 是目前已有的归档。
+- 以后发布 1.8.4、1.9.0 等新版本时，按同样结构新增目录。
 - GitHub 上的 tag 与 `releases/` 目录同时保留：tag 方便按版本查看提交，目录方便直接下载文件。
 
 ## 当前版本校验点
 
-- 1.8.2 根目录文件的 VPK 版本、`addoninfo.txt` 和 `bot_brain.nut` 的 `Version` 必须一致。
-- 根目录与 `releases/v1.8.2/` 中对应的四个文件应完全相同；`releases/v1.8.1/`、`releases/v1.8.0/` 和 `releases/v1.7.1/` 保持只读。
+- 1.8.3 根目录文件的 VPK 版本、`addoninfo.txt` 和 `bot_brain.nut` 的 `Version` 必须一致。
+- 根目录与 `releases/v1.8.3/` 中对应的四个文件应完全相同；`releases/v1.8.2/`、`releases/v1.8.1/`、`releases/v1.8.0/` 和 `releases/v1.7.1/` 保持只读。

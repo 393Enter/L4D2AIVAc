@@ -1,5 +1,12 @@
 # 更新日志
 
+## 1.8.3
+
+- 恢复 unwanted 武器过滤并独立于 `VanillaAIMode`：新增 `AvoidUnwantedWeapons` 开关，默认 `true`。
+- 世界中的 15 发猎枪（Hunting Rifle）、AWP、Scout 和草叉会重新被标记为机器人不可用；若机器人已经持有会自动丢弃并清除。30 发军用狙击（Military Sniper）仍然允许。
+- 只恢复 unwanted 武器过滤；坦克、土雷、跟随、压制、换弹和安全屋自疗等逻辑仍然交还原版 AI。
+- 测试中用 Scout 验证：世界中武器被标记为 dummy owner，强制塞给 Ellis 的 Scout 被 `CheckSniperWeapons` 清除。
+
 ## 1.8.2
 
 - 新增 `GasDropOnHurt` 开关并默认设为 `false`：运输油桶时被打不再把威胁检测半径从 190 扩大到 550，机器人不会因为受击而丢下油桶。

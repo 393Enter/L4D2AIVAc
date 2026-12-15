@@ -1,13 +1,14 @@
 // Bot Brain - survivor bot quality-of-life improvements for L4D2.
 //
 // 1.8.x "vanilla AI" mode (VanillaAIMode = true):
-// Ordinary bot movement and combat are left to the native AI. The mod only
-// takes over for explicit item tasks: G-wheel marked gas cans/throwables,
-// throwable pickup and use, and melee weapon pickup. Tank handling, pipe-bomb
-// handling, following, suppression, reload weapon switching, sniper/pitchfork
-// avoidance and saferoom self-healing are disabled by default and left to the
-// native AI. The old implementations remain in this file and can be re-enabled
-// by setting VanillaAIMode = false (debugging only).
+// Ordinary bot movement and combat are left to the native AI. The active
+// overrides are explicit item tasks (G-wheel marked gas cans/throwables,
+// throwable pickup and use, melee weapon pickup) plus unwanted
+// sniper/pitchfork avoidance (AvoidUnwantedWeapons, separate from
+// VanillaAIMode). Tank handling, pipe-bomb handling, following, suppression,
+// reload weapon switching and saferoom self-healing are disabled by default and
+// left to the native AI. The old implementations remain in this file and can
+// be re-enabled by setting VanillaAIMode = false (debugging only).
 //
 // Active features:
 //   * Manual G wheel: hold G, move the mouse (up/right/left), release to confirm;
@@ -34,6 +35,10 @@
 //     widens the drop radius (GasDropOnHurt = false). The bot keeps carrying
 //     through ranged hits and only drops for an infected inside the normal
 //     close-threat radius (190), to shove and clear it.
+//   * 1.8.3 unwanted-item avoidance: restored independently of the disabled
+//     combat managers (AvoidUnwantedWeapons = true). Bots skip world Hunting
+//     Rifles, AWPs, Scouts and pitchforks again and any already-held unwanted
+//     item is stripped. The 30-round Military Sniper remains allowed.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
@@ -45,7 +50,7 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.2"
+	Version = "1.8.3"
 	Debug = false
 
 	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
@@ -53,6 +58,11 @@ Msg("[Bot Brain] script loaded\n");
 	// false to restore the old tank/pipe-bomb/follow/suppression/reload-defense,
 	// sniper-avoidance and saferoom-heal helpers.
 	VanillaAIMode = true
+
+	// 1.8.3: keep unwanted sniper/pitchfork avoidance active separately from
+	// VanillaAIMode. Set false to let bots pick those items up normally again.
+	AvoidUnwantedWeapons = true
+
 	Thinker = null
 	WheelThinker = null
 	Busy = {}
@@ -1826,7 +1836,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	if (humanMoved)
 		::BotBrain.LastHumanMoveAt = now;
 
-	if (!::BotBrain.VanillaAIMode)
+	if (::BotBrain.AvoidUnwantedWeapons)
 	{
 		try { ::BotBrain.UpdateUnwantedItemOwners(now); } catch (e) { ::BotBrain.ErrorOnce("unwanted_owner", e); }
 	}
@@ -1844,7 +1854,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	}
 	try { ::BotBrain.UpdateManualOrders(surv, now); } catch (e) { ::BotBrain.ErrorOnce("manual_orders", e); }
 
-	if (!::BotBrain.VanillaAIMode && (now - ::BotBrain.LastSniperCheck) >= 0.4)
+	if (::BotBrain.AvoidUnwantedWeapons && (now - ::BotBrain.LastSniperCheck) >= 0.4)
 	{
 		::BotBrain.LastSniperCheck = now;
 		try { ::BotBrain.CheckSniperWeapons(surv, now); } catch (e) { ::BotBrain.ErrorOnce("sniper_strip", e); }
