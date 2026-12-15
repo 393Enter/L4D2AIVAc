@@ -3,11 +3,11 @@
 // 1.8.x "vanilla AI" mode (VanillaAIMode = true):
 // Ordinary bot movement and combat are left to the native AI. The active
 // overrides are explicit item tasks (G-wheel marked gas cans/throwables,
-// throwable pickup and use, secondary-weapon priority upgrades) plus unwanted
-// sniper/pitchfork avoidance (AvoidUnwantedWeapons, separate from
-// VanillaAIMode). Tank handling, pipe-bomb handling, following, suppression,
-// reload weapon switching and saferoom self-healing are disabled by default and
-// left to the native AI. The old implementations remain in this file and can
+// throwable pickup/use with molotov and pipe-bomb friendly-fire checks,
+// secondary-weapon priority upgrades) plus unwanted sniper/pitchfork avoidance
+// (AvoidUnwantedWeapons, separate from VanillaAIMode). Tank handling,
+// pipe-bomb handling, following, suppression, reload weapon switching and
+// saferoom self-healing are disabled by default and left to the native AI. The old implementations remain in this file and can
 // be re-enabled by setting VanillaAIMode = false (debugging only).
 //
 // Active features:
@@ -47,6 +47,13 @@
 //     crowbar/chainsaw > golf club/frying pan/baseball bat/nightstick >
 //     machete/cricket bat/knife. Pitchfork remains banned; all sniper rifles
 //     except the 30-round Military Sniper remain banned.
+//   * 1.8.5 throw friendly-fire guard: only molotovs and pipe bombs are
+//     checked. Before throwing, every living survivor (including the thrower)
+//     must be outside the effect radius of the planned landing point. Molotov
+//     uses the server's inferno_max_range (default 500); pipe bomb uses a
+//     conservative 450 (400-unit blast plus 50 margin). Bile jars are not
+//     checked. Unsafe targets are skipped during target selection and
+//     re-checked immediately before the attack is pressed.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
@@ -59,7 +66,7 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.4"
+	Version = "1.8.5"
 	Debug = false
 
 	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
@@ -154,6 +161,17 @@ Msg("[Bot Brain] script loaded\n");
 
 	GasPouringIdx = -1
 	GasAssistUnlocked = false
+
+	// 1.8.5 throw safety. Only molotov and pipe bombs are checked for
+	// teammates in the effect radius. Set ThrowFriendlyFireCheck=false to
+	// disable this check and keep the previous target-selection distances.
+	// Molotov covers the game's maximum inferno spread (inferno_max_range,
+	// default 500). Pipe bomb uses the 400-unit blast radius plus a 50-unit
+	// margin, matching the existing pipe-bomb avoidance radius in
+	// CollectPipeBombs.
+	ThrowFriendlyFireCheck = true
+	MolotovFriendlyFallbackRadius = 500.0
+	PipeBombFriendlyRadius = 450.0
 
 	ThrowableClasses = ["weapon_pipe_bomb", "weapon_molotov", "weapon_vomitjar"]
 	ThrowableSpawnClasses = ["weapon_pipe_bomb_spawn", "weapon_molotov_spawn", "weapon_vomitjar_spawn"]
@@ -3311,6 +3329,60 @@ if ("BotBrainDebugOverride" in getroottable())
 	bot.SnapEyeAngles(QAngle(pitch, yaw, 0));
 };
 
+// 1.8.5: effect radius used by the friendly-fire guard. Only molotovs and pipe
+// bombs have a radius here; bile jars intentionally return zero and are never
+// blocked by this check.
+::BotBrain.GetThrowFriendlyRadius <- function (throwClass)
+{
+	if (!::BotBrain.ThrowFriendlyFireCheck)
+		return 0.0;
+	if (throwClass == "weapon_molotov")
+	{
+		local r = 0.0;
+		try
+		{
+			local v = Convars.GetFloat("inferno_max_range");
+			if (v != null)
+				r = v.tofloat();
+		}
+		catch (e) { r = 0.0; }
+		if (r <= 1.0)
+			r = ::BotBrain.MolotovFriendlyFallbackRadius;
+		return r;
+	}
+	if (throwClass == "weapon_pipe_bomb")
+		return ::BotBrain.PipeBombFriendlyRadius;
+	return 0.0;
+};
+
+// True when any living survivor (including the thrower) is inside the effect
+// radius around the planned landing point. The target-selection safety distance
+// uses the same radii, and ProcessThrow calls this again right before pressing
+// the attack button so a teammate moving into the area during the setup
+// cancels the throw. If survivor data is unavailable, stay conservative.
+::BotBrain.WouldThrowHurtTeammates <- function (throwClass, targetPos, surv)
+{
+	local radius = ::BotBrain.GetThrowFriendlyRadius(throwClass);
+	if (radius <= 0.0)
+		return false;
+	if (targetPos == null)
+		return false;
+
+	if (surv == null)
+		surv = ::BotBrain.CollectSurvivors();
+	if (surv == null || !("active" in surv))
+		return true;
+
+	foreach (s in surv.active)
+	{
+		if (s == null || !s.IsValid())
+			continue;
+		if (::BotBrain.Dist3D(s.GetOrigin(), targetPos) <= radius)
+			return true;
+	}
+	return false;
+};
+
 ::BotBrain.HasClearThrow <- function (bot, targetPos)
 {
 	local mask = ::BotBrain.TraceMask;
@@ -3518,7 +3590,14 @@ if ("BotBrainDebugOverride" in getroottable())
 				if (!::BotBrain.HasClearThrow(bot, lead))
 					continue;
 
-				chosenType = hasMolly ? "weapon_molotov" : "weapon_vomitjar";
+				local tankThrow = hasMolly ? "weapon_molotov" : "weapon_vomitjar";
+				if (::BotBrain.WouldThrowHurtTeammates(tankThrow, lead, surv))
+				{
+					::BotBrain.Log("throw: tank target rejected, " + tankThrow + " would hit a teammate");
+					continue;
+				}
+
+				chosenType = tankThrow;
 				targetPos = lead;
 				break;
 			}
@@ -3537,11 +3616,21 @@ if ("BotBrainDebugOverride" in getroottable())
 			if (type != null)
 			{
 				local safeDist = (type == "weapon_pipe_bomb") ? 220.0 : 320.0;
+				local friendlyRadius = ::BotBrain.GetThrowFriendlyRadius(type);
+				if (friendlyRadius > safeDist)
+					safeDist = friendlyRadius;
 				local hordeTarget = ::BotBrain.FindHordeTarget(bot, surv, bombs, safeDist);
 				if (hordeTarget != null && ::BotBrain.HasClearThrow(bot, hordeTarget))
 				{
-					chosenType = type;
-					targetPos = hordeTarget;
+					if (::BotBrain.WouldThrowHurtTeammates(type, hordeTarget, surv))
+					{
+						::BotBrain.Log("throw: horde target rejected, " + type + " would hit a teammate");
+					}
+					else
+					{
+						chosenType = type;
+						targetPos = hordeTarget;
+					}
 				}
 			}
 		}
@@ -3550,6 +3639,11 @@ if ("BotBrainDebugOverride" in getroottable())
 			continue;
 		if (!::BotBrain.CanThrowType(chosenType, now, bombs))
 			continue;
+		if (::BotBrain.WouldThrowHurtTeammates(chosenType, targetPos, surv))
+		{
+			::BotBrain.Log("throw: skip unsafe " + chosenType + " target for " + bot.GetPlayerName());
+			continue;
+		}
 
 		::BotBrain.StartThrow(bot, chosenType, targetPos, now);
 		return; // one throw at a time
@@ -3630,6 +3724,15 @@ if ("BotBrainDebugOverride" in getroottable())
 
 		if (active == st.ThrowClass)
 		{
+			if (::BotBrain.WouldThrowHurtTeammates(st.ThrowClass, st.TargetPos, null))
+			{
+				::BotBrain.Log("throw: cancel unsafe " + st.ThrowClass + " by " + bot.GetPlayerName() +
+					" (teammate in effect radius)");
+				::BotBrain.SetStateButton(st, ::BotBrain.BTN_ATTACK, false);
+				::BotBrain.EndBusy(st, false);
+				return;
+			}
+
 			st.Phase = "throw";
 			st.PressedAt = now;
 			st.EndAt = now + 0.8;

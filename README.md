@@ -1,6 +1,6 @@
 # L4D2AIVAc / Bot Brain
 
-用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.4**。
+用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.5**。
 
 > **说明**：本项目部分代码由 AI 生成，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
 
@@ -20,7 +20,7 @@
 | VPK | [`BotBrain.vpk`](BotBrain.vpk) | `Left 4 Dead 2\left4dead2\addons\BotBrain.vpk` |
 | 散装 VScript | [`scripts/vscripts/mapspawn_addon.nut`](scripts/vscripts/mapspawn_addon.nut) 和 [`scripts/vscripts/bot_brain.nut`](scripts/vscripts/bot_brain.nut) | `Left 4 Dead 2\left4dead2\scripts\vscripts\` |
 
-当前版本的完整归档：[`releases/v1.8.4/`](releases/v1.8.4/)
+当前版本的完整归档：[`releases/v1.8.5/`](releases/v1.8.5/)
 
 ## 导入游戏（二选一）
 
@@ -50,6 +50,13 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 `addoninfo.txt` 只在打包 VPK 时作为插件信息使用，散装安装不需要复制到游戏里。详细安装和卸载步骤见 [`docs/INSTALL.md`](docs/INSTALL.md)。
 
 本机当前示例路径：`D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\...`
+
+## 1.8.5 改动
+
+- **投掷物友伤检查**：只检查燃烧瓶和土雷。投掷前检查目标落点周围是否有存活幸存者（包括投掷者自己）；燃烧瓶使用服务器的 `inferno_max_range`（默认 500，最大火焰扩散距离），土雷使用 450（400 爆炸半径 + 50 余量）。
+- 目标选择阶段会为燃烧瓶/土雷使用同样的安全半径；真正按下投掷键前再检查一次，准备期间队友进入范围时会取消投掷。胆汁罐不经过这项检查。
+- 新增开关：`ThrowFriendlyFireCheck`（默认 `true`，设为 `false` 关闭并恢复原来的目标选择距离）、`MolotovFriendlyFallbackRadius`（默认 500）、`PipeBombFriendlyRadius`（默认 450）。
+- 这项检查会比较保守：只要存活幸存者在最大伤害/扩散范围内就跳过投掷；队友通常较近时，机器人使用燃烧瓶和土雷的频率会降低。
 
 ## 1.8.4 改动
 
@@ -98,7 +105,7 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 ## 当前实际会接管的操作
 
 - G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、近身感染者（190 单位）时放下/推开/清理/重捡、到点通过原生取桶/丢桶流程放下并恢复物理）
-- 自动捡投掷物并投掷、G 手动标记投掷物
+- 自动捡投掷物并投掷、G 手动标记投掷物；燃烧瓶/土雷投掷前会检查队友是否在伤害范围内，胆汁罐不检查
 - 副武器优先级（1.8.4）：只会在附近出现严格更高档的地面副武器时切换；同档/低档不换。原版 AI 不能自行捡地面副武器。
 - 近战武器：`sb_max_team_melee_weapons` 仍设为 4，让原生 AI 正常使用已经装备的近战武器；地面近战武器的拾取由上面的副武器优先级管理。
 - 不捡/清除 unwanted 武器：15 发猎枪、AWP、Scout 和草叉；30 发军用狙击仍允许
@@ -131,10 +138,14 @@ releases/v1.8.3/...
 releases/v1.8.4/BotBrain.vpk
 releases/v1.8.4/addoninfo.txt
 releases/v1.8.4/scripts/vscripts/bot_brain.nut
-releases/v1.8.4/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.4/README.md
+releases/v1.8.4/...
+releases/v1.8.5/BotBrain.vpk
+releases/v1.8.5/addoninfo.txt
+releases/v1.8.5/scripts/vscripts/bot_brain.nut
+releases/v1.8.5/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.5/README.md
 ```
 
-- 根目录文件 = 当前最新版 1.8.4
+- 根目录文件 = 当前最新版 1.8.5
 - `releases/v<版本>/` = 该版本的归档副本，不再修改
 - 每次新功能/修复都会同步根目录、新增 `releases/` 副本，并更新 `CHANGELOG.md` 和版本 tag（见 [`docs/RELEASING.md`](docs/RELEASING.md)）
