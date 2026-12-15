@@ -1,6 +1,6 @@
 # 安装与导入游戏
 
-适用版本：1.8.3
+适用版本：1.8.4
 
 ## 游戏需要加载的文件
 
@@ -28,8 +28,8 @@ scripts/vscripts/bot_brain.nut
 版本归档中的对应位置：
 
 ```text
-releases/v1.8.3/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.3/scripts/vscripts/bot_brain.nut
+releases/v1.8.4/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.4/scripts/vscripts/bot_brain.nut
 ```
 
 ### VPK
@@ -136,11 +136,12 @@ VPK 卸载：删除
 - 入口使用 `mapspawn_addon.nut`，不会覆盖其他 Add-on 常用的 `director_base_addon.nut`。但如果有另一个模组也使用 `mapspawn_addon.nut`（例如 3100078837 Melee Frenzy），入口可能冲突，需要合并；如果控制台里没有 `[Bot Brain] script loaded`，请优先检查这一点。Melee Frenzy 的脚本本身也包含 bot 控制逻辑。
 - 模组在检测到人类幸存者后会执行 `bind g "+alt1"`，会覆盖你原来的 G 键绑定。
 - G 键轮盘只对由人类控制的幸存者生效。
-- 1.8.x 默认采用原版 AI 模式：普通战斗/移动、坦克、土雷、跟随、目标转火、换弹切枪和安全屋自疗都交还原生 AI；模组只接管 G 油桶任务、投掷物拾取/投掷、近战拾取，以及 unwanted 狙击/草叉过滤。详见 [`USER_GUIDE.md`](USER_GUIDE.md)。
+- 1.8.x 默认采用原版 AI 模式：普通战斗/移动、坦克、土雷、跟随、目标转火、换弹切枪和安全屋自疗都交还原生 AI；模组只接管 G 油桶任务、投掷物拾取/投掷、副武器优先级（1.8.4），以及 unwanted 狙击/草叉过滤。详见 [`USER_GUIDE.md`](USER_GUIDE.md)。
 - 1.7.1 的机器人会把油桶送到加油点旁后直接放下，**不会自动使用加油点灌油**；灌油仍需幸存者自己捡起油桶，对着发电机/汽车按使用键。
 - 1.8.1 起，放桶改用游戏原生 `Use` → `DropItem` 流程，油桶会正常落地、不再悬空；机器人只会短暂把桶拿进武器槽然后丢下，不会丢失主武器。
 - 1.8.2 起，运输途中受击不再触发丢桶（`GasDropOnHurt = false`）；只有近身 190 单位内的感染者仍会触发机器人放下油桶、推开清理。改成 `true` 可恢复旧版受击范围反应。
 - 1.8.3 起恢复 unwanted 武器过滤（`AvoidUnwantedWeapons = true`）：机器人不捡 15 发猎枪、AWP、Scout 和草叉，已经持有的会被清除；30 发军用狙击仍允许。该开关独立于 `VanillaAIMode`。
+- 1.8.4 起新增副武器优先级：原版机器人不再自行拾取地面副武器；模组只会在机器人 600 单位内、有视线时用严格更高档的武器替换当前副武器，同档或低档不换。优先级为马格南手枪 > 消防斧 > 吉他 = 铲子 = 武士刀 > 双持普通手枪 > 普通手枪 > 撬棍 = 电锯 > 高尔夫球杆 = 平底锅 = 棒球棒 = 警棍 > 砍刀 = 板球拍 = 小刀；草叉仍禁止。`SecondaryPriorityEnabled` 默认 `true`，设为 `false` 可关闭。细节见 [`USER_GUIDE.md`](USER_GUIDE.md)。
 - 1.7.0 的实验性自动倒油代码仍在源码里，但默认关闭（`GasAutoPour = false`）。普通使用不需要修改。把 `VanillaAIMode` 改成 `false` 可以恢复旧的坦克/土雷/跟随/换弹/避狙/自疗实现，但不建议和其他 AI 插件同时使用。
 - 本模组是 VScript，不包含模型、材质、粒子或贴图。控制台里的 `Particles: Missing`、`KeyValues Error`、`missmatched parent bones` 等报错来自其他自定义内容/武器/角色插件，与 Bot Brain 无关。
 - 完整的玩法和功能说明见 [`USER_GUIDE.md`](USER_GUIDE.md)。

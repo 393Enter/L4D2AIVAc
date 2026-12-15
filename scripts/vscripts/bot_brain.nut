@@ -3,7 +3,7 @@
 // 1.8.x "vanilla AI" mode (VanillaAIMode = true):
 // Ordinary bot movement and combat are left to the native AI. The active
 // overrides are explicit item tasks (G-wheel marked gas cans/throwables,
-// throwable pickup and use, melee weapon pickup) plus unwanted
+// throwable pickup and use, secondary-weapon priority upgrades) plus unwanted
 // sniper/pitchfork avoidance (AvoidUnwantedWeapons, separate from
 // VanillaAIMode). Tank handling, pipe-bomb handling, following, suppression,
 // reload weapon switching and saferoom self-healing are disabled by default and
@@ -39,10 +39,19 @@
 //     combat managers (AvoidUnwantedWeapons = true). Bots skip world Hunting
 //     Rifles, AWPs, Scouts and pitchforks again and any already-held unwanted
 //     item is stripped. The 30-round Military Sniper remains allowed.
+//   * 1.8.4 secondary priority: bots only replace their secondary weapon when a
+//     better tier is visible nearby. A strictly higher tier upgrades; equal and
+//     lower tiers never switch. Native bots are prevented from picking ground
+//     secondaries themselves so the rule is not bypassed. Tier order: Magnum >
+//     fireaxe > guitar/shovel/katana > dual P220 > single P220 >
+//     crowbar/chainsaw > golf club/frying pan/baseball bat/nightstick >
+//     machete/cricket bat/knife. Pitchfork remains banned; all sniper rifles
+//     except the 30-round Military Sniper remain banned.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
-//   * Bots pick up melee weapons (raises sb_max_team_melee_weapons).
+//   * The native melee convar remains enabled so equipped melee weapons are
+//     still used; secondary pickup itself is driven by the priority manager.
 //
 // Written as a VScript addon. The entry hook is mapspawn_addon.nut; the mod
 // deliberately does not use director_base_addon.nut.
@@ -50,18 +59,22 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.3"
+	Version = "1.8.4"
 	Debug = false
 
 	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
-	// item tasks (G wheel, gas, throwables, melee pickup) remain active. Set
-	// false to restore the old tank/pipe-bomb/follow/suppression/reload-defense,
-	// sniper-avoidance and saferoom-heal helpers.
+	// item tasks (G wheel, gas, throwables) and secondary priority upgrades
+	// remain active. Set false to restore the old tank/pipe-bomb/follow/
+	// suppression/reload-defense, sniper-avoidance and saferoom-heal helpers.
 	VanillaAIMode = true
 
 	// 1.8.3: keep unwanted sniper/pitchfork avoidance active separately from
 	// VanillaAIMode. Set false to let bots pick those items up normally again.
 	AvoidUnwantedWeapons = true
+
+	// 1.8.4: manage secondary-slot upgrades by exact tier comparison. Set false
+	// to stop the custom priority manager and restore native secondary pickup.
+	SecondaryPriorityEnabled = true
 
 	Thinker = null
 	WheelThinker = null
@@ -112,6 +125,8 @@ Msg("[Bot Brain] script loaded\n");
 	LastSettingsCheck = -100.0
 	LastSniperCheck = 0.0
 	LastUnwantedOwnerCheck = -100.0
+	LastSecondaryBlockCheck = -100.0
+	LastSecondaryPriorityCheck = -100.0
 	LastPickupCheck = 0.0
 
 	LastThrowTime = 0.0
@@ -162,6 +177,17 @@ Msg("[Bot Brain] script loaded\n");
 	]
 	UnwantedOwnerCheckInterval = 0.25
 	UnwantedItemOwner = null
+
+	// 1.8.4 secondary priority. All world ground secondaries are hidden from
+	// native bot pickup; the priority manager can still give any of them to a
+	// bot through the item's Use input. Upgrades are considered only for
+	// un-frozen, non-busy bots within this radius and with line of sight.
+	SecondaryWorldClasses = [
+		"weapon_melee", "weapon_chainsaw", "weapon_pistol", "weapon_pistol_magnum"
+	]
+	SecondaryPriorityRadius = 600.0
+	SecondaryPriorityCheckInterval = 0.2
+	SecondaryPriorityBlockInterval = 0.1
 
 	TraceMask = 0
 
@@ -964,7 +990,9 @@ if ("BotBrainDebugOverride" in getroottable())
 	if (surv.active.len() == 0)
 		return;
 
-	// Let bots pick up melee weapons. Re-apply if the game/another script reset it.
+	// Keep the native melee-use gate enabled. The secondary priority manager
+	// handles ground pickup; this convar keeps native AI willing to use melee
+	// weapons it has been given. Re-apply if the game/another script reset it.
 	try
 	{
 		local cur = -1.0;
@@ -974,7 +1002,7 @@ if ("BotBrainDebugOverride" in getroottable())
 		if (cur <= 0.0)
 		{
 			Convars.SetValue("sb_max_team_melee_weapons", 4);
-			::BotBrain.Log("melee pickup enabled");
+			::BotBrain.Log("melee support enabled");
 		}
 	}
 	catch (e)
@@ -1841,6 +1869,11 @@ if ("BotBrainDebugOverride" in getroottable())
 		try { ::BotBrain.UpdateUnwantedItemOwners(now); } catch (e) { ::BotBrain.ErrorOnce("unwanted_owner", e); }
 	}
 
+	if (::BotBrain.SecondaryPriorityEnabled)
+	{
+		try { ::BotBrain.UpdateSecondaryPickupBlockers(surv, now); } catch (e) { ::BotBrain.ErrorOnce("secondary_blocker", e); }
+	}
+
 	// Record health changes before processing states so a gas/pickup task can
 	// abort on the same tick the bot is hit.
 	try { ::BotBrain.UpdateReloadDefense(surv, now); } catch (e) { ::BotBrain.ErrorOnce("reload_defense", e); }
@@ -1858,6 +1891,11 @@ if ("BotBrainDebugOverride" in getroottable())
 	{
 		::BotBrain.LastSniperCheck = now;
 		try { ::BotBrain.CheckSniperWeapons(surv, now); } catch (e) { ::BotBrain.ErrorOnce("sniper_strip", e); }
+	}
+
+	if (::BotBrain.SecondaryPriorityEnabled)
+	{
+		try { ::BotBrain.UpdateSecondaryPriorities(surv, now); } catch (e) { ::BotBrain.ErrorOnce("secondary_priority", e); }
 	}
 
 	if (surv.active.len() > 0)
@@ -2004,6 +2042,376 @@ if ("BotBrainDebugOverride" in getroottable())
 				}
 			}
 		}
+	}
+};
+
+// ---------------------------------------------------------------------------
+// Secondary-weapon priority (1.8.4)
+// ---------------------------------------------------------------------------
+
+// Return a stable kind string for a weapon_melee entity. The engine stores the
+// melee script name on the weapon (for example "crowbar", "electric_guitar",
+// "tonfa" or "frying_pan"); the model name is a fallback if a custom item does
+// not expose that field.
+::BotBrain.GetMeleePriorityKind <- function (item)
+{
+	if (item == null || !item.IsValid())
+		return "";
+
+	local scriptName = "";
+	local modelName = "";
+	try { scriptName = NetProps.GetPropString(item, "m_strMapSetScriptName"); } catch (e) { scriptName = ""; }
+	try { modelName = item.GetModelName(); } catch (e2) { modelName = ""; }
+	if (typeof(scriptName) != "string")
+		scriptName = "";
+	if (typeof(modelName) != "string")
+		modelName = "";
+
+	local haystack = (" " + scriptName + " " + modelName + " ").tolower();
+	if (haystack.find("pitchfork") != null)
+		return "pitchfork";
+	if (haystack.find("fireaxe") != null || haystack.find("fire_axe") != null)
+		return "fireaxe";
+	if (haystack.find("guitar") != null)
+		return "guitar";
+	if (haystack.find("shovel") != null)
+		return "shovel";
+	if (haystack.find("katana") != null)
+		return "katana";
+	if (haystack.find("crowbar") != null)
+		return "crowbar";
+	if (haystack.find("golf") != null)
+		return "golfclub";
+	if (haystack.find("frying") != null)
+		return "frying_pan";
+	if (haystack.find("baseball") != null)
+		return "baseball_bat";
+	if (haystack.find("tonfa") != null || haystack.find("nightstick") != null)
+		return "nightstick";
+	if (haystack.find("machete") != null)
+		return "machete";
+	if (haystack.find("cricket") != null)
+		return "cricket_bat";
+	if (haystack.find("knife") != null)
+		return "knife";
+	if (haystack.find("chainsaw") != null)
+		return "chainsaw";
+	return "other";
+};
+
+// Tier values: higher is better. The exact gaps are not important; only the
+// ordering and strict "greater than" comparison are used.
+::BotBrain.GetMeleePriority <- function (item)
+{
+	local kind = ::BotBrain.GetMeleePriorityKind(item);
+	if (kind == "fireaxe")
+		return 70;
+	if (kind == "guitar" || kind == "shovel" || kind == "katana")
+		return 60;
+	if (kind == "crowbar" || kind == "chainsaw")
+		return 30;
+	if (kind == "golfclub" || kind == "frying_pan" || kind == "baseball_bat" || kind == "nightstick")
+		return 20;
+	if (kind == "pitchfork")
+		return 0;
+	// Machete, cricket bat and knife are the lowest listed melee tier.
+	// Unknown/unlisted melee weapons share that fallback tier.
+	return 10;
+};
+
+::BotBrain.IsSecondaryWorldClass <- function (cls)
+{
+	if (cls == null)
+		return false;
+	foreach (c in ::BotBrain.SecondaryWorldClasses)
+	{
+		if (cls == c)
+			return true;
+	}
+	return false;
+};
+
+// Dual P220s are represented by one weapon_pistol entity carrying these
+// DT_TerrorGun network fields. Inventory count alone stays at one.
+::BotBrain.GetWeaponDualState <- function (item)
+{
+	if (item == null || !item.IsValid())
+		return false;
+	local wielding = 0;
+	local has = 0;
+	try { wielding = NetProps.GetPropInt(item, "m_isDualWielding"); } catch (e) { wielding = 0; }
+	try { has = NetProps.GetPropInt(item, "m_hasDualWeapons"); } catch (e2) { has = 0; }
+	return (wielding != 0 || has != 0);
+};
+
+::BotBrain.GetSecondaryState <- function (p)
+{
+	local state = {
+		Priority = 0,
+		PistolCount = 0,
+		DualPistols = false
+	};
+	if (p == null || !p.IsValid() || !p.IsSurvivor())
+		return state;
+
+	local inv = {};
+	try { GetInvTable(p, inv); } catch (e) { return state; }
+	foreach (slot, item in inv)
+	{
+		if (item == null || !item.IsValid())
+			continue;
+		local cls = item.GetClassname();
+		if (cls == "weapon_pistol")
+		{
+			state.PistolCount = state.PistolCount + 1;
+			if (::BotBrain.GetWeaponDualState(item))
+				state.DualPistols = true;
+		}
+		else if (cls == "weapon_pistol_magnum")
+		{
+			if (state.Priority < 80)
+				state.Priority = 80;
+		}
+		else if (cls == "weapon_melee")
+		{
+			local prio = ::BotBrain.GetMeleePriority(item);
+			if (prio > state.Priority)
+				state.Priority = prio;
+		}
+		else if (cls == "weapon_chainsaw")
+		{
+			if (state.Priority < 30)
+				state.Priority = 30;
+		}
+	}
+
+	if (state.DualPistols || state.PistolCount >= 2)
+	{
+		if (state.Priority < 50)
+			state.Priority = 50;
+	}
+	else if (state.PistolCount == 1)
+	{
+		if (state.Priority < 40)
+			state.Priority = 40;
+	}
+	return state;
+};
+
+// Effective resulting tier for a world secondary for this bot. A standard
+// pistol is worth 50 when the bot already has exactly one (the pickup makes it
+// dual) and 40 when it has none. A bot that already has dual P220s cannot
+// improve by taking another standard pistol.
+::BotBrain.GetSecondaryCandidatePriority <- function (item, state)
+{
+	if (item == null || !item.IsValid() || state == null)
+		return -1;
+	local cls = item.GetClassname();
+	if (cls == "weapon_pistol_magnum")
+		return 80;
+	if (cls == "weapon_pistol")
+	{
+		if (state.DualPistols || state.PistolCount >= 2)
+			return -1;
+		if (state.PistolCount == 1)
+			return 50;
+		return 40;
+	}
+	if (cls == "weapon_melee")
+	{
+		if (::BotBrain.IsPitchforkItem(item))
+			return -1;
+		return ::BotBrain.GetMeleePriority(item);
+	}
+	if (cls == "weapon_chainsaw")
+		return 30;
+	return -1;
+};
+
+// Every item currently in a living survivor's inventory. World pickups held by
+// a human or bot must not be tagged as available ground loot.
+::BotBrain.BuildHeldItemSet <- function (surv)
+{
+	local held = {};
+	if (surv == null)
+		return held;
+	foreach (p in surv.all)
+	{
+		if (p == null || !p.IsValid())
+			continue;
+		local inv = {};
+		try { GetInvTable(p, inv); } catch (e) { continue; }
+		foreach (slot, item in inv)
+		{
+			if (item == null || !item.IsValid())
+				continue;
+			held[item.GetEntityIndex()] <- true;
+		}
+	}
+	return held;
+};
+
+// Hide all ground secondaries from the native pickup logic. The priority
+// manager below still equips whichever of these it selects through the Use
+// input; the temporary dummy owner does not block that input.
+::BotBrain.UpdateSecondaryPickupBlockers <- function (surv, now)
+{
+	if (!::BotBrain.SecondaryPriorityEnabled)
+		return;
+	if ((now - ::BotBrain.LastSecondaryBlockCheck) < ::BotBrain.SecondaryPriorityBlockInterval)
+		return;
+	::BotBrain.LastSecondaryBlockCheck = now;
+
+	local owner = ::BotBrain.EnsureUnwantedItemOwner();
+	if (owner == null)
+		return;
+	local ownerIdx = owner.GetEntityIndex();
+
+	// If a blocked item was picked up (by the priority manager or a human),
+	// clear the dummy owner so the held weapon is not treated as unavailable.
+	foreach (p in surv.all)
+	{
+		if (p == null || !p.IsValid())
+			continue;
+		local inv = {};
+		try { GetInvTable(p, inv); } catch (e) { continue; }
+		foreach (slot, heldItem in inv)
+		{
+			if (heldItem == null || !heldItem.IsValid())
+				continue;
+			if (!::BotBrain.IsSecondaryWorldClass(heldItem.GetClassname()))
+				continue;
+			local holder = null;
+			try { holder = heldItem.GetOwnerEntity(); } catch (e2) { holder = null; }
+			if (holder == null || !holder.IsValid())
+				continue;
+			if (holder.GetEntityIndex() != ownerIdx)
+				continue;
+			try { NetProps.SetPropEntity(heldItem, "m_hOwnerEntity", null); } catch (e3) {}
+		}
+	}
+
+	local held = ::BotBrain.BuildHeldItemSet(surv);
+	foreach (cls in ::BotBrain.SecondaryWorldClasses)
+	{
+		local item = null;
+		while ((item = Entities.FindByClassname(item, cls)) != null)
+		{
+			if (item == null || !item.IsValid())
+				continue;
+			if ((item.GetEntityIndex() in held))
+				continue;
+			::BotBrain.BlockUnwantedWorldItem(item, owner, "secondary:" + cls);
+		}
+	}
+};
+
+// Choose at most one strictly-better visible secondary per non-busy bot. The
+// item is equipped with the engine's Use input, not by overriding movement or
+// combat, so native AI remains otherwise in control.
+::BotBrain.UpdateSecondaryPriorities <- function (surv, now)
+{
+	if (!::BotBrain.SecondaryPriorityEnabled)
+		return;
+	if ((now - ::BotBrain.LastSecondaryPriorityCheck) < ::BotBrain.SecondaryPriorityCheckInterval)
+		return;
+	::BotBrain.LastSecondaryPriorityCheck = now;
+	if (surv == null || surv.activeBots.len() == 0)
+		return;
+
+	local owner = ::BotBrain.EnsureUnwantedItemOwner();
+	local ownerIdx = -1;
+	if (owner != null)
+		ownerIdx = owner.GetEntityIndex();
+
+	local held = ::BotBrain.BuildHeldItemSet(surv);
+	local items = [];
+	foreach (cls in ::BotBrain.SecondaryWorldClasses)
+	{
+		local worldItem = null;
+		while ((worldItem = Entities.FindByClassname(worldItem, cls)) != null)
+		{
+			if (worldItem == null || !worldItem.IsValid())
+				continue;
+			local worldIdx = worldItem.GetEntityIndex();
+			if (worldIdx in held)
+				continue;
+			local itemOwner = null;
+			try { itemOwner = worldItem.GetOwnerEntity(); } catch (e) { itemOwner = null; }
+			if (itemOwner != null && itemOwner.IsValid())
+			{
+				if (ownerIdx < 0 || itemOwner.GetEntityIndex() != ownerIdx)
+					continue;
+			}
+			items.append(worldItem);
+		}
+	}
+	if (items.len() == 0)
+		return;
+
+	local claimed = {};
+	foreach (b in surv.activeBots)
+	{
+		if (b == null || !b.IsValid())
+			continue;
+		// Skip frozen and task-busy bots. Ordinary combat is still allowed;
+		// movement and engagement decisions are left to the native AI.
+		if (!::BotBrain.IsIdleBot(b))
+			continue;
+
+		local state = ::BotBrain.GetSecondaryState(b);
+		local origin = b.GetOrigin();
+		local best = null;
+		local bestScore = state.Priority;
+		local bestDist = 0.0;
+		foreach (candidate in items)
+		{
+			if (!candidate.IsValid())
+				continue;
+			local candidateIdx = candidate.GetEntityIndex();
+			if (candidateIdx in claimed)
+				continue;
+
+			local prio = ::BotBrain.GetSecondaryCandidatePriority(candidate, state);
+			if (prio <= state.Priority)
+				continue;
+
+			local dist = ::BotBrain.Dist3D(origin, candidate.GetOrigin());
+			if (dist > ::BotBrain.SecondaryPriorityRadius)
+				continue;
+
+			if (best != null)
+			{
+				if (prio < bestScore)
+					continue;
+				if (prio == bestScore && dist >= bestDist)
+					continue;
+			}
+
+			if (!::BotBrain.WheelHasLos(b, candidate, candidate.GetOrigin() + Vector(0, 0, 20)))
+				continue;
+
+			best = candidate;
+			bestScore = prio;
+			bestDist = dist;
+		}
+
+		if (best == null)
+			continue;
+
+		local label = best.GetClassname();
+		if (label == "weapon_melee")
+			label = ::BotBrain.GetMeleePriorityKind(best);
+		::BotBrain.Log("secondary priority: " + b.GetPlayerName() +
+			" equips " + label + " (" + bestScore + " > " + state.Priority + ")");
+
+		try { DoEntFire("!self", "Use", "", 0, b, best); }
+		catch (e4)
+		{
+			::BotBrain.ErrorOnce("secondary_use", e4);
+			continue;
+		}
+		claimed[best.GetEntityIndex()] <- true;
 	}
 };
 

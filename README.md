@@ -1,6 +1,6 @@
 # L4D2AIVAc / Bot Brain
 
-用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.3**。
+用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.4**。
 
 > **说明**：本项目部分代码由 AI 生成，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
 
@@ -20,7 +20,7 @@
 | VPK | [`BotBrain.vpk`](BotBrain.vpk) | `Left 4 Dead 2\left4dead2\addons\BotBrain.vpk` |
 | 散装 VScript | [`scripts/vscripts/mapspawn_addon.nut`](scripts/vscripts/mapspawn_addon.nut) 和 [`scripts/vscripts/bot_brain.nut`](scripts/vscripts/bot_brain.nut) | `Left 4 Dead 2\left4dead2\scripts\vscripts\` |
 
-当前版本的完整归档：[`releases/v1.8.3/`](releases/v1.8.3/)
+当前版本的完整归档：[`releases/v1.8.4/`](releases/v1.8.4/)
 
 ## 导入游戏（二选一）
 
@@ -50,6 +50,13 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 `addoninfo.txt` 只在打包 VPK 时作为插件信息使用，散装安装不需要复制到游戏里。详细安装和卸载步骤见 [`docs/INSTALL.md`](docs/INSTALL.md)。
 
 本机当前示例路径：`D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\...`
+
+## 1.8.4 改动
+
+- **副武器优先级**：新增副武器优先级管理器。机器人只会在 600 单位内、有视线的地面副武器中，寻找**严格更高档**的武器切换；同档（=）不换，低档也不换。优先级从高到低：马格南手枪 > 消防斧 > 吉他 = 铲子 = 武士刀 > 双持普通手枪 > 普通手枪 > 撬棍 = 电锯 > 高尔夫球杆 = 平底锅 = 棒球棒 = 警棍 > 砍刀 = 板球拍 = 小刀。
+- 原版机器人不再自行捡地面副武器，避免绕过优先级；人类玩家仍可正常拾取。机器人已有单持普通手枪时，捡第二把会变成双持；已双持时不会再拿普通手枪。
+- 砍刀、板球拍、小刀按确认结果放入最低档；草叉仍然禁止拾取。主武器规则不变：15 发猎枪、AWP、Scout 仍被过滤，30 发军用狙击仍允许。
+- 这是副武器管理，不接管普通移动、开火和目标选择；也不会为超出范围的地面武器额外跑动。相关参数：`SecondaryPriorityEnabled`（默认 `true`）、`SecondaryPriorityRadius`（默认 600）、`SecondaryPriorityCheckInterval`（0.2 秒）、`SecondaryPriorityBlockInterval`（0.1 秒）。
 
 ## 1.8.3 改动
 
@@ -92,10 +99,11 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 
 - G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、近身感染者（190 单位）时放下/推开/清理/重捡、到点通过原生取桶/丢桶流程放下并恢复物理）
 - 自动捡投掷物并投掷、G 手动标记投掷物
-- 通过 `sb_max_team_melee_weapons` 允许原生 AI 捡近战武器（草叉除外）
+- 副武器优先级（1.8.4）：只会在附近出现严格更高档的地面副武器时切换；同档/低档不换。原版 AI 不能自行捡地面副武器。
+- 近战武器：`sb_max_team_melee_weapons` 仍设为 4，让原生 AI 正常使用已经装备的近战武器；地面近战武器的拾取由上面的副武器优先级管理。
 - 不捡/清除 unwanted 武器：15 发猎枪、AWP、Scout 和草叉；30 发军用狙击仍允许
 
-除此之外，普通移动、战斗、坦克、土雷、跟随、目标选择、换弹武器选择和安全屋自疗均由原版 AI 处理。源码里的这些旧实现仍在，可通过把 `bot_brain.nut` 顶部 `VanillaAIMode` 改为 `false` 恢复，但不建议和其他 AI 插件同时使用。unwanted 武器过滤由独立的 `AvoidUnwantedWeapons` 开关控制。
+除此之外，普通移动、战斗、坦克、土雷、跟随、目标选择、换弹武器选择和安全屋自疗均由原版 AI 处理。源码里的这些旧实现仍在，可通过把 `bot_brain.nut` 顶部 `VanillaAIMode` 改为 `false` 恢复，但不建议和其他 AI 插件同时使用。unwanted 武器过滤由独立的 `AvoidUnwantedWeapons` 开关控制，副武器优先级由 `SecondaryPriorityEnabled` 开关控制。
 
 ## 注意事项
 
@@ -119,13 +127,14 @@ releases/v1.7.1/...
 releases/v1.8.0/...
 releases/v1.8.1/...
 releases/v1.8.2/...
-releases/v1.8.3/BotBrain.vpk
-releases/v1.8.3/addoninfo.txt
-releases/v1.8.3/scripts/vscripts/bot_brain.nut
-releases/v1.8.3/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.3/README.md
+releases/v1.8.3/...
+releases/v1.8.4/BotBrain.vpk
+releases/v1.8.4/addoninfo.txt
+releases/v1.8.4/scripts/vscripts/bot_brain.nut
+releases/v1.8.4/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.4/README.md
 ```
 
-- 根目录文件 = 当前最新版 1.8.3
+- 根目录文件 = 当前最新版 1.8.4
 - `releases/v<版本>/` = 该版本的归档副本，不再修改
 - 每次新功能/修复都会同步根目录、新增 `releases/` 副本，并更新 `CHANGELOG.md` 和版本 tag（见 [`docs/RELEASING.md`](docs/RELEASING.md)）
