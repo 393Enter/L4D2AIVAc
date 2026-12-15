@@ -1,9 +1,22 @@
 // Bot Brain - survivor bot quality-of-life improvements for L4D2.
-// Features:
-//   * Manual G wheel: hold G, move the mouse (up/right/left), release to confirm.
+//
+// 1.8.0 "vanilla AI" mode (VanillaAIMode = true):
+// Ordinary bot movement and combat are left to the native AI. The mod only
+// takes over for explicit item tasks: G-wheel marked gas cans/throwables,
+// throwable pickup and use, and melee weapon pickup. Tank handling, pipe-bomb
+// handling, following, suppression, reload weapon switching, sniper/pitchfork
+// avoidance and saferoom self-healing are disabled by default and left to the
+// native AI. The old implementations remain in this file and can be re-enabled
+// by setting VanillaAIMode = false (debugging only).
+//
+// Active features:
+//   * Manual G wheel: hold G, move the mouse (up/right/left), release to confirm;
+//     it always opens (if no target, the title says so and the default is cancel).
 //     Marks the aimed gas can or throwable and assigns the nearest eligible bot.
 //     A second G press while a gas order is active chooses a placement point,
 //     the default generator/car drop position, or cancels the gas order.
+//     The G binding is sent only after a human player exists (binding at map
+//     spawn fails with "no player").
 //   * Gas cans are carried on the bot's backpack (not in a weapon slot), so the
 //     native bot AI cannot drop them by switching back to a firearm. While
 //     transporting, the bot follows the player; if infected threaten it, it
@@ -15,16 +28,6 @@
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
-//   * Bots heal themselves in a saferoom when spare medkits are available.
-//   * Bots avoid bolt-action/15-round sniper rifles and pitchforks (the 30-round
-//     military sniper is allowed): unwanted weapons/spawners are tagged as owned
-//     so the native bot AI skips them; humans can still take them.
-//   * Bots switch to melee or a pistol when attacked while reloading.
-//   * Bots flee active pipe bombs with nav-connected retreat points and prefer
-//     non-doomed targets instead of locking their fire button.
-//   * Bots retreat from close Tanks, focus-fire the Tank, and clear nearby
-//     commons/specials first. Native follow behavior is left alone in Scavenge,
-//     but a survivor player can still use the G wheel there.
 //   * Bots pick up melee weapons (raises sb_max_team_melee_weapons).
 //
 // Written as a VScript addon. The entry hook is mapspawn_addon.nut; the mod
@@ -33,8 +36,14 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.7.1"
+	Version = "1.8.0"
 	Debug = false
+
+	// 1.8.0: leave normal bot movement/combat to the native AI. Only explicit
+	// item tasks (G wheel, gas, throwables, melee pickup) remain active. Set
+	// false to restore the old tank/pipe-bomb/follow/suppression/reload-defense,
+	// sniper-avoidance and saferoom-heal helpers.
+	VanillaAIMode = true
 	Thinker = null
 	WheelThinker = null
 	Busy = {}
@@ -60,6 +69,7 @@ Msg("[Bot Brain] script loaded\n");
 		Highlight = 0,
 		GroundPos = null,
 		GroundRaw = null,
+		NoTarget = false,
 		OpenedAt = 0.0,
 		UseHud = false,
 		OldChallenge = 0,
@@ -143,8 +153,8 @@ Msg("[Bot Brain] script loaded\n");
 
 	WheelFlickDegrees = 8.0
 	WheelMaxHoldTime = 8.0
-	WheelAimDistance = 700.0
-	WheelAimConeMinDot = 0.94
+	WheelAimDistance = 1200.0
+	WheelAimConeMinDot = 0.90
 	WheelGroundTraceDistance = 900.0
 	WheelGroundTolerance = 180.0
 	GasThreatRadius = 190.0
@@ -1589,18 +1599,24 @@ if ("BotBrainDebugOverride" in getroottable())
 	if (humanMoved)
 		::BotBrain.LastHumanMoveAt = now;
 
-	try { ::BotBrain.UpdateUnwantedItemOwners(now); } catch (e) { ::BotBrain.ErrorOnce("unwanted_owner", e); }
+	if (!::BotBrain.VanillaAIMode)
+	{
+		try { ::BotBrain.UpdateUnwantedItemOwners(now); } catch (e) { ::BotBrain.ErrorOnce("unwanted_owner", e); }
+	}
 
 	// Record health changes before processing states so a gas/pickup task can
 	// abort on the same tick the bot is hit.
 	try { ::BotBrain.UpdateReloadDefense(surv, now); } catch (e) { ::BotBrain.ErrorOnce("reload_defense", e); }
 	try { ::BotBrain.ProcessBusy(now); } catch (e) { ::BotBrain.ErrorOnce("process_busy", e); }
-	try { ::BotBrain.UpdateTankBehavior(surv, now); } catch (e) { ::BotBrain.ErrorOnce("tank_behavior", e); }
-	try { ::BotBrain.UpdatePipeBombEvasion(surv, now); } catch (e) { ::BotBrain.ErrorOnce("bomb_evade", e); }
-	try { ::BotBrain.UpdateSuppression(surv, now); } catch (e) { ::BotBrain.ErrorOnce("suppression", e); }
+	if (!::BotBrain.VanillaAIMode)
+	{
+		try { ::BotBrain.UpdateTankBehavior(surv, now); } catch (e) { ::BotBrain.ErrorOnce("tank_behavior", e); }
+		try { ::BotBrain.UpdatePipeBombEvasion(surv, now); } catch (e) { ::BotBrain.ErrorOnce("bomb_evade", e); }
+		try { ::BotBrain.UpdateSuppression(surv, now); } catch (e) { ::BotBrain.ErrorOnce("suppression", e); }
+	}
 	try { ::BotBrain.UpdateManualOrders(surv, now); } catch (e) { ::BotBrain.ErrorOnce("manual_orders", e); }
 
-	if ((now - ::BotBrain.LastSniperCheck) >= 0.4)
+	if (!::BotBrain.VanillaAIMode && (now - ::BotBrain.LastSniperCheck) >= 0.4)
 	{
 		::BotBrain.LastSniperCheck = now;
 		try { ::BotBrain.CheckSniperWeapons(surv, now); } catch (e) { ::BotBrain.ErrorOnce("sniper_strip", e); }
@@ -1617,7 +1633,7 @@ if ("BotBrainDebugOverride" in getroottable())
 		local left = true;
 		try { left = Director.HasAnySurvivorLeftSafeArea(); } catch (e) { left = true; }
 
-		if (!left)
+		if (!left && !::BotBrain.VanillaAIMode)
 		{
 			if ((now - ::BotBrain.LastHealCheck) >= 0.5)
 			{
@@ -1643,7 +1659,10 @@ if ("BotBrainDebugOverride" in getroottable())
 		}
 	}
 
-	try { ::BotBrain.UpdateFollowLeash(surv, now); } catch (e) { ::BotBrain.ErrorOnce("follow_leash", e); }
+	if (!::BotBrain.VanillaAIMode)
+	{
+		try { ::BotBrain.UpdateFollowLeash(surv, now); } catch (e) { ::BotBrain.ErrorOnce("follow_leash", e); }
+	}
 
 	return 0.15;
 };
@@ -3810,8 +3829,9 @@ if ("BotBrainDebugOverride" in getroottable())
 	return "";
 };
 
-// If a bot takes damage while its primary is reloading, switch to the
-// secondary so it can defend itself instead of standing there reloading.
+// Track bot health/hurt timestamps for the item tasks. When VanillaAIMode is
+// off, also switch a bot to its secondary if its primary is reloading and it
+// takes damage.
 ::BotBrain.UpdateReloadDefense <- function (surv, now)
 {
 	if (surv == null)
@@ -3858,6 +3878,9 @@ if ("BotBrainDebugOverride" in getroottable())
 
 		if (hadHealth && (prevHealth - health) > ::BotBrain.ReloadDefenseHealthDrop)
 			::BotBrain.LastBotHurtAt[idx] <- now;
+
+		if (::BotBrain.VanillaAIMode)
+			continue;
 
 		if (!(idx in ::BotBrain.LastBotHurtAt))
 			continue;
@@ -6732,6 +6755,8 @@ if ("BotBrainDebugOverride" in getroottable())
 		local gm = g_ModeScript;
 		local opts = ::BotBrain.WheelGetOptions(w.Mode);
 		local title = "移动鼠标 松开G";
+		if (w.NoTarget)
+			title = "没有可标记物 松开取消";
 		local labels = [];
 		local sig = w.Mode + "|" + w.Highlight;
 		for (local i = 0; i < opts.len(); i++)
@@ -6782,6 +6807,8 @@ if ("BotBrainDebugOverride" in getroottable())
 		return;
 	local opts = ::BotBrain.WheelGetOptions(w.Mode);
 	local text = "松开G确认\n";
+	if (w.NoTarget)
+		text = "准星附近没有可标记物\n";
 	for (local i = 0; i < opts.len(); i++)
 	{
 		if (i == w.Highlight)
@@ -6803,16 +6830,14 @@ if ("BotBrainDebugOverride" in getroottable())
 
 	local mode = (::BotBrain.GasOrder != null) ? "place" : "item";
 	local scan = ::BotBrain.WheelScanTargets(player, mode);
+	::BotBrain.Log("wheel: open mode=" + mode +
+		" gasTarget=" + (scan.TargetGas != null) +
+		" throwTarget=" + (scan.TargetThrow != null) +
+		" gasOrder=" + (::BotBrain.GasOrder != null) +
+		" throwOrder=" + (::BotBrain.ThrowOrder != null));
 	::BotBrain.Wheel.PendingThrowIdx = -1;
 	if (mode == "item" && scan.TargetThrow != null && scan.TargetThrow.IsValid())
 		::BotBrain.Wheel.PendingThrowIdx = scan.TargetThrow.GetEntityIndex();
-
-	if (mode == "item" && scan.TargetGas == null && scan.TargetThrow == null &&
-		::BotBrain.ThrowOrder == null)
-	{
-		::BotBrain.NotifyPlayer(player, "准星附近没有可标记的油桶或投掷物");
-		return false;
-	}
 
 	local ang = player.EyeAngles();
 	w.Open = true;
@@ -6826,6 +6851,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	w.TargetThrowSpawner = scan.TargetThrowSpawner;
 	w.GroundPos = scan.GroundPos;
 	w.GroundRaw = scan.GroundRaw;
+	w.NoTarget = false;
 	w.OpenedAt = now;
 	w.SwallowUntilRelease = false;
 	w.PrevDown = true;
@@ -6837,8 +6863,9 @@ if ("BotBrainDebugOverride" in getroottable())
 
 	if (mode == "item")
 	{
+		w.NoTarget = (scan.TargetGas == null && scan.TargetThrow == null);
 		w.DefaultIndex = scan.Default;
-		if (scan.TargetGas == null && scan.TargetThrow == null && ::BotBrain.ThrowOrder != null)
+		if (w.NoTarget)
 			w.DefaultIndex = 2;
 	}
 	else if (scan.GroundPos != null)
@@ -6942,7 +6969,12 @@ if ("BotBrainDebugOverride" in getroottable())
 	{
 		if (index == 0)
 		{
-			if (targetGas == null || !targetGas.IsValid() || !::BotBrain.WheelGasCanAvailable(targetGas))
+			if (targetGas == null)
+			{
+				::BotBrain.NotifyPlayer(player, "准星附近没有可标记的油桶");
+				return;
+			}
+			if (!targetGas.IsValid() || !::BotBrain.WheelGasCanAvailable(targetGas))
 			{
 				::BotBrain.NotifyPlayer(player, "准星附近的油桶已经不在原地了");
 				return;
@@ -6951,7 +6983,12 @@ if ("BotBrainDebugOverride" in getroottable())
 		}
 		else if (index == 1)
 		{
-			if (targetThrow == null || !targetThrow.IsValid() || !::BotBrain.WheelThrowableAvailable(targetThrow))
+			if (targetThrow == null)
+			{
+				::BotBrain.NotifyPlayer(player, "准星附近没有可标记的投掷物");
+				return;
+			}
+			if (!targetThrow.IsValid() || !::BotBrain.WheelThrowableAvailable(targetThrow))
 			{
 				::BotBrain.NotifyPlayer(player, "准星附近的投掷物已经不在原地了");
 				return;
@@ -6997,6 +7034,9 @@ if ("BotBrainDebugOverride" in getroottable())
 	local throwSpawner = w.TargetThrowSpawner;
 	local groundPos = w.GroundPos;
 	local groundRaw = w.GroundRaw;
+	::BotBrain.Log("wheel: close select=" + select + " mode=" + mode +
+		" index=" + index + " noTarget=" + w.NoTarget +
+		" gasTarget=" + (targetGas != null) + " throwTarget=" + (targetThrow != null));
 
 	::BotBrain.HideWheelHud();
 
@@ -7010,6 +7050,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	w.TargetThrowSpawner = false;
 	w.GroundPos = null;
 	w.GroundRaw = null;
+	w.NoTarget = false;
 	w.Highlight = 0;
 	w.DefaultIndex = 0;
 	w.SwallowUntilRelease = false;
@@ -7030,14 +7071,18 @@ if ("BotBrainDebugOverride" in getroottable())
 ::BotBrain.PollWheelInput <- function ()
 {
 	local w = ::BotBrain.Wheel;
-	if (!::BotBrain.WheelBindSent)
+	local now = Time();
+	local surv = ::BotBrain.CollectSurvivors();
+
+	// At map spawn there is no local player entity yet; executing "bind" then
+	// fails with "no player" and the one-shot bind was lost for the whole map.
+	// Wait until a human survivor actually exists.
+	if (!::BotBrain.WheelBindSent && surv.activeHumans.len() > 0)
 	{
 		::BotBrain.WheelBindSent = true;
 		try { SendToConsole("bind g \"+alt1\""); } catch (e) {}
 	}
 
-	local now = Time();
-	local surv = ::BotBrain.CollectSurvivors();
 	local heldHuman = null;
 	foreach (h in surv.activeHumans)
 	{
@@ -7199,6 +7244,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	wheel.Highlight = 0;
 	wheel.GroundPos = null;
 	wheel.GroundRaw = null;
+	wheel.NoTarget = false;
 	wheel.OpenedAt = 0.0;
 	wheel.UseHud = false;
 	wheel.OldChallenge = 0;

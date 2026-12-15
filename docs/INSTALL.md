@@ -1,6 +1,6 @@
 # 安装与导入游戏
 
-适用版本：1.7.1
+适用版本：1.8.0
 
 ## 游戏需要加载的文件
 
@@ -28,8 +28,8 @@ scripts/vscripts/bot_brain.nut
 版本归档中的对应位置：
 
 ```text
-releases/v1.7.1/scripts/vscripts/mapspawn_addon.nut
-releases/v1.7.1/scripts/vscripts/bot_brain.nut
+releases/v1.8.0/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.0/scripts/vscripts/bot_brain.nut
 ```
 
 ### VPK
@@ -107,7 +107,8 @@ D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons\BotBrain.vpk
   [Bot Brain] script loaded
   ```
 
-- 或者进入一个地图，由人类玩家控制幸存者时**按住 G**，应出现 G 键轮盘（需要模组自动绑定成功）。如果你在 Scavenge 模式下位于感染者/旁观队，轮盘不会出现，先成为幸存者。
+- 或者进入一个地图，由人类玩家控制幸存者时**按住 G**，应出现 G 键轮盘；没有对准可标记物时也会出现轮盘，并提示“没有可标记物 松开取消”。1.8.0 起模组会等人类幸存者出现后才执行 G 的绑定；旧版在地图加载时执行会报 `no player` 并导致 G 全程失效。
+- 控制台输入 `bind g` 应显示 `"g" = "+alt1"`。如果你在 Scavenge 模式下位于感染者/旁观队，轮盘不会出现，先成为幸存者。
 
 ## 更新
 
@@ -132,9 +133,11 @@ VPK 卸载：删除
 
 ## 兼容与注意事项
 
-- 入口使用 `mapspawn_addon.nut`，不会覆盖其他 Add-on 常用的 `director_base_addon.nut`。但如果有另一个模组也使用 `mapspawn_addon.nut`，只能有一个入口生效，可能需要合并。
-- 模组在地图加载时会自动执行 `bind g "+alt1"`，会覆盖你原来的 G 键绑定。
+- 入口使用 `mapspawn_addon.nut`，不会覆盖其他 Add-on 常用的 `director_base_addon.nut`。但如果有另一个模组也使用 `mapspawn_addon.nut`（例如 3100078837 Melee Frenzy），入口可能冲突，需要合并；如果控制台里没有 `[Bot Brain] script loaded`，请优先检查这一点。Melee Frenzy 的脚本本身也包含 bot 控制逻辑。
+- 模组在检测到人类幸存者后会执行 `bind g "+alt1"`，会覆盖你原来的 G 键绑定。
 - G 键轮盘只对由人类控制的幸存者生效。
+- 1.8.0 默认采用原版 AI 模式：普通战斗/移动、坦克、土雷、跟随、目标转火、换弹切枪、避栓狙/草叉和安全屋自疗都交还原生 AI；模组只接管 G 油桶任务、投掷物拾取/投掷和近战拾取。详见 [`USER_GUIDE.md`](USER_GUIDE.md)。
 - 1.7.1 的机器人会把油桶送到加油点旁后直接放下，**不会自动使用加油点灌油**；灌油仍需幸存者自己捡起油桶，对着发电机/汽车按使用键。
-- 1.7.0 的实验性自动倒油代码仍在源码里，但默认关闭（`GasAutoPour = false`）。普通使用不需要修改。
+- 1.7.0 的实验性自动倒油代码仍在源码里，但默认关闭（`GasAutoPour = false`）。普通使用不需要修改。把 `VanillaAIMode` 改成 `false` 可以恢复旧的坦克/土雷/跟随/换弹/避狙/自疗实现，但不建议和其他 AI 插件同时使用。
+- 本模组是 VScript，不包含模型、材质、粒子或贴图。控制台里的 `Particles: Missing`、`KeyValues Error`、`missmatched parent bones` 等报错来自其他自定义内容/武器/角色插件，与 Bot Brain 无关。
 - 完整的玩法和功能说明见 [`USER_GUIDE.md`](USER_GUIDE.md)。

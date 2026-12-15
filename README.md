@@ -1,9 +1,6 @@
 # L4D2AIVAc / Bot Brain
 
-用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.7.1**。
-
-> **说明**：本项目部分代码由 AI 生成，部分实现思路或投掷物相关逻辑可能借鉴或贴近社区既有 Mod 的常见写法，但具体出处与原作者已难以考证。如涉及未声明的既有代码或版权/协议争议，请通过 Issue 联系核实、修改或移除。本项目按现状提供，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
-
+用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.0**。
 
 这个仓库保存：
 
@@ -21,7 +18,7 @@
 | VPK | [`BotBrain.vpk`](BotBrain.vpk) | `Left 4 Dead 2\left4dead2\addons\BotBrain.vpk` |
 | 散装 VScript | [`scripts/vscripts/mapspawn_addon.nut`](scripts/vscripts/mapspawn_addon.nut) 和 [`scripts/vscripts/bot_brain.nut`](scripts/vscripts/bot_brain.nut) | `Left 4 Dead 2\left4dead2\scripts\vscripts\` |
 
-当前版本的完整归档：[`releases/v1.7.1/`](releases/v1.7.1/)
+当前版本的完整归档：[`releases/v1.8.0/`](releases/v1.8.0/)
 
 ## 导入游戏（二选一）
 
@@ -31,23 +28,19 @@
 
 1. 下载根目录的 [`BotBrain.vpk`](BotBrain.vpk)。
 2. 放到 `<Left 4 Dead 2>\left4dead2\addons\BotBrain.vpk`。
-3. 如果游戏里已有本模组的散装脚本（`left4dead2\scripts\vscripts\mapspawn_addon.nut` / `bot_brain.nut`），请删除或移走，不要同时保留两种安装方式。
+3. 如果游戏里已有本模组的散装脚本（`left4dead2\scripts\vscripts\mapspawn_addon.nut` / `bot_brain.nut`），请删除或移走。
 4. 启动游戏，在 Add-ons 列表确认 Bot Brain 已启用。
 
-VPK 内已经包含：
-
-- `addoninfo.txt`
-- `scripts/vscripts/mapspawn_addon.nut`
-- `scripts/vscripts/bot_brain.nut`
+VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 `scripts/vscripts/bot_brain.nut`。
 
 ### 方式 2：散装 VScript
 
-1. 从 [`scripts/vscripts/`](scripts/vscripts) 下载 `mapspawn_addon.nut` 和 `bot_brain.nut`（也可以到 `releases/v1.7.1/scripts/vscripts/` 下载同一份文件）。
+1. 从 [`scripts/vscripts/`](scripts/vscripts) 下载 `mapspawn_addon.nut` 和 `bot_brain.nut`。
 2. 复制到 `<Left 4 Dead 2>\left4dead2\scripts\vscripts\`，文件名保持不变。
 3. 确认 `left4dead2\addons\` 里没有启用的 `BotBrain.vpk`。
 4. 直接启动游戏；散装安装不需要在 Add-ons 列表勾选。
 
-真正会被游戏加载的散装文件只有这两个：
+真正会被游戏加载的散装文件只有两个：
 
 - `left4dead2\scripts\vscripts\mapspawn_addon.nut`：入口，内部执行 `IncludeScript("bot_brain")`
 - `left4dead2\scripts\vscripts\bot_brain.nut`：主体逻辑
@@ -56,33 +49,39 @@ VPK 内已经包含：
 
 本机当前示例路径：`D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\...`
 
+## 1.8.0 改动
+
+- **修复 G 键完全没反应**：旧版在地图加载时、玩家实体还没生成就执行 `bind g "+alt1"`，游戏返回 `no player`，但绑定标志已经置位，之后不再重试。现在会等人类幸存者出现后才绑定 G。
+- G 轮盘现在在人类幸存者可操作时始终打开；没有可标记物时标题显示“没有可标记物 松开取消”，默认项是取消。目标搜索距离改为 1200，角度放宽到约 26°。
+- **默认改用原版 AI**：坦克撤离/集火、土雷撤离/转火、跟随、目标压制/转火、换弹切近战/手枪、避栓狙/草叉、安全屋自愈全部停用，交还原生机器人 AI。模组只在 G /油桶、投掷物、近战拾取这些任务里临时接管。
+- 保留 1.7.1 的“到点直接放桶”流程；机器人不会自动灌油，仍需幸存者捡起油桶使用发电机/汽车。
+- 1.7.0 的实验性自动倒油仍由 `GasAutoPour = false` 默认关闭。
+
 ## G 键轮盘
 
-- 模组在地图加载时自动执行 `bind g "+alt1"`，会覆盖你原来的 G 键绑定。
-- **按住 G** 打开轮盘，以按下时的视角为基准：向上看、向右看、向左看分别选择上、右、左，**松开 G** 确认；不移动鼠标使用默认项；一直按住约 8 秒会自动关闭且不执行。
+- 模组检测到人类幸存者存在后执行 `bind g "+alt1"`，会覆盖原来的 G 键绑定。控制台输入 `bind g` 应显示 `"g" = "+alt1"`。
+- **按住 G** 打开轮盘，**松开 G** 确认；以按下时的视角为准，向上/右/左移动鼠标选择上/右/左，不动鼠标使用默认项；按住约 8 秒自动取消。
 - 没有油桶任务时：上方 `标记油桶`，右侧 `标记投掷物`，左侧 `取消`。
 - 已有油桶任务时：上方 `标记放置点`，右侧 `默认目标`（最近的发电机/汽车），左侧 `取消油桶`。
-- 轮盘只对由人类控制的幸存者生效。Scavenge 里如果你当前在感染者/旁观队，需要先成为幸存者才会看到轮盘。
-- 1.7.1：机器人把油桶送到目标旁或标记点后会直接放下；L4D2 不会因为油桶在发电机/汽车旁就自动灌油，仍需幸存者捡起油桶并对发电机/汽车按使用键。
+- 准星附近没有可标记物时轮盘仍会显示“没有可标记物 松开取消”；请对准目标后再按一次 G。
+- 轮盘只对由人类控制、处于可操作状态的幸存者生效。Scavenge 中如果宿主当前在感染者/旁观队，需要先成为幸存者。
+- 1.7.1 起，机器人把油桶送到目标旁或标记点后会直接放下；L4D2 不会自动灌油，仍需幸存者捡起油桶并对发电机/汽车按使用键。
 
-更完整的操作和功能说明见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
+更完整的操作、功能和故障排查见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 
-## 当前版本摘要
+## 当前实际会接管的操作
 
-1.7.0 引入并保留：
+- G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、遇敌放下/推开/清理/重捡、到点放下）
+- 自动捡投掷物并投掷、G 手动标记投掷物
+- 通过 `sb_max_team_melee_weapons` 允许原生 AI 捡近战武器
 
-- G 键轮盘手动标记油桶/投掷物，最近可用机器人去取
-- 油桶挂在背包上携带，避免原版 AI 换枪时掉桶
-- 运输途中遇敌会放下油桶、推开/清理感染者、回来重捡
-- 自动捡油桶入口已移除
-- 手动标记投掷物；轮盘打开期间暂缓自动拾取
+除此之外，普通移动、战斗、坦克、土雷、跟随、目标选择、换弹武器选择、避栓狙/草叉和安全屋自疗均由原版 AI 处理。源码里的这些旧实现仍在，可通过把 `bot_brain.nut` 顶部 `VanillaAIMode` 改为 `false` 恢复，但不建议和其他 AI 插件同时使用。
 
-1.7.1 改动：
+## 注意事项
 
-- 机器人到达发电机/汽车旁或标记放置点后直接放下油桶，不再自动使用加油点或换站位重试倒油
-- 自动倒油代码保留但默认为 `GasAutoPour = false`（仅开发用，默认不启用）
-
-其余既有功能（安全屋自疗、避捡栓狙/猎枪/草叉、投掷物、土雷撤离、坦克应对、换弹切近战/手枪、近战拾取等）保持。详见 [`CHANGELOG.md`](CHANGELOG.md) 和 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
+- 本模组是 VScript，不包含模型、材质、粒子或贴图。控制台里的 `Particles: Missing`、`KeyValues Error`、`missmatched parent bones` 等报错来自其他自定义内容/武器/角色插件，与 Bot Brain 无关。
+- 入口文件使用 `mapspawn_addon.nut`。如果启用了另一个也使用 `mapspawn_addon.nut` 的插件（例如 3100078837 Melee Frenzy），可能只有一个入口生效；如果控制台没有 `[Bot Brain] script loaded`，请检查入口冲突。Melee Frenzy 的脚本本身也包含 bot 控制逻辑；若停用本模组接管后机器人仍异常，可临时禁用它对照测试。
+- 详细说明见 [`CHANGELOG.md`](CHANGELOG.md) 和 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 
 ## 仓库结构
 
@@ -96,13 +95,14 @@ scripts/vscripts/mapspawn_addon.nut
 docs/INSTALL.md
 docs/USER_GUIDE.md
 docs/RELEASING.md
-releases/v1.7.1/BotBrain.vpk
-releases/v1.7.1/addoninfo.txt
-releases/v1.7.1/scripts/vscripts/bot_brain.nut
-releases/v1.7.1/scripts/vscripts/mapspawn_addon.nut
-releases/v1.7.1/README.md
+releases/v1.7.1/...
+releases/v1.8.0/BotBrain.vpk
+releases/v1.8.0/addoninfo.txt
+releases/v1.8.0/scripts/vscripts/bot_brain.nut
+releases/v1.8.0/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.0/README.md
 ```
 
-- 根目录文件 = 当前最新版
+- 根目录文件 = 当前最新版 1.8.0
 - `releases/v<版本>/` = 该版本的归档副本，不再修改
 - 每次新功能/修复都会同步根目录、新增 `releases/` 副本，并更新 `CHANGELOG.md` 和版本 tag（见 [`docs/RELEASING.md`](docs/RELEASING.md)）
