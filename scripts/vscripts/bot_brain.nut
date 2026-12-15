@@ -30,6 +30,10 @@
 //     convert the can through the bot's weapon slot (Use) and call the engine's
 //     DropItem, which restores the physical prop; jobs are tracked in
 //     GasDropJobs.
+//   * 1.8.2 hit reaction: while carrying a gas can, being damaged no longer
+//     widens the drop radius (GasDropOnHurt = false). The bot keeps carrying
+//     through ranged hits and only drops for an infected inside the normal
+//     close-threat radius (190), to shove and clear it.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
@@ -41,7 +45,7 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.1"
+	Version = "1.8.2"
 	Debug = false
 
 	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
@@ -179,6 +183,12 @@ Msg("[Bot Brain] script loaded\n");
 	// does not fuel itself from a nearby can; a survivor must pick it up and use
 	// the point. Set this to true to restore the experimental automatic pour.
 	GasAutoPour = false
+
+	// 1.8.2: while carrying a gas can on the back, being damaged no longer
+	// widens the drop radius from GasThreatRadius to GasHurtThreatRadius. The
+	// bot still drops the can for an infected inside the normal close-threat
+	// radius (190). Set true to restore the old hit-triggered drop reaction.
+	GasDropOnHurt = false
 
 	HealThreshold = 70.0
 	SpareMedkitRadius = 600.0
@@ -3653,7 +3663,8 @@ if ("BotBrainDebugOverride" in getroottable())
 	// Any damage cancels the current gas task. If a can is being carried,
 	// EndBusy(true) drops it; otherwise the bot is freed to fight back.
 	if (st.Idx in ::BotBrain.LastBotHurtAt &&
-		(now - ::BotBrain.LastBotHurtAt[st.Idx]) <= ::BotBrain.GasHurtWindow)
+		(now - ::BotBrain.LastBotHurtAt[st.Idx]) <= ::BotBrain.GasHurtWindow &&
+		!(carrying && !::BotBrain.GasDropOnHurt))
 	{
 		local reason = carrying ? "dropped can after being attacked" : "stopped after being attacked";
 		::BotBrain.Log("gas: " + reason + " (" + bot.GetPlayerName() + ")");
@@ -6404,7 +6415,7 @@ if ("BotBrainDebugOverride" in getroottable())
 		if (st.Idx in ::BotBrain.LastBotHurtAt &&
 			(now - ::BotBrain.LastBotHurtAt[st.Idx]) <= ::BotBrain.GasHurtWindow)
 			hurt = true;
-		if (hurt)
+		if (hurt && (!carrying || ::BotBrain.GasDropOnHurt))
 			radius = ::BotBrain.GasHurtThreatRadius;
 		local threat = ::BotBrain.FindNearestInfected(bot.GetOrigin(), radius, true, bot);
 		if (threat != null)
