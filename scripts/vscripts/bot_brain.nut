@@ -3,8 +3,9 @@
 // 1.8.x "vanilla AI" mode (VanillaAIMode = true):
 // Ordinary bot movement and combat are left to the native AI. The active
 // overrides are explicit item tasks (G-wheel marked gas cans/throwables,
-// throwable pickup/use with molotov and pipe-bomb friendly-fire checks,
-// secondary-weapon priority upgrades) plus unwanted sniper/pitchfork avoidance
+// throwable pickup/use with ballistic path clearance and molotov/pipe-bomb
+// friendly-fire checks, secondary-weapon priority upgrades) plus unwanted
+// sniper/pitchfork avoidance
 // (AvoidUnwantedWeapons, separate from VanillaAIMode). Tank handling,
 // pipe-bomb handling, following, suppression, reload weapon switching and
 // saferoom self-healing are disabled by default and left to the native AI. The old implementations remain in this file and can
@@ -54,6 +55,14 @@
 //     conservative 450 (400-unit blast plus 50 margin). Bile jars are not
 //     checked. Unsafe targets are skipped during target selection and
 //     re-checked immediately before the attack is pressed.
+//   * 1.8.6 throw path clearance: HasClearThrow now checks the actual ballistic
+//     arc instead of the straight eye-to-target line. It samples the trajectory
+//     with the same throw speed/gravity used by ComputeThrowAim and traces each
+//     segment. Walls, ceilings, props and survivors anywhere along the path
+//     reject the target (infected/tanks hit by the arc remain valid targets).
+//     Only a collision within a small landing tolerance of the target point is
+//     accepted as the intended ground impact; the old 120-unit near-target
+//     wall tolerance is gone.
 //   * Bots pick up ground throwables (pipe bomb / molotov / bile jar) and then
 //     throw them at safe clusters and tanks. A manually marked throwable is
 //     reserved while the wheel is open and fetched by the nearest eligible bot.
@@ -66,7 +75,7 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.5"
+	Version = "1.8.6"
 	Debug = false
 
 	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
@@ -172,6 +181,14 @@ Msg("[Bot Brain] script loaded\n");
 	ThrowFriendlyFireCheck = true
 	MolotovFriendlyFallbackRadius = 500.0
 	PipeBombFriendlyRadius = 450.0
+
+	// 1.8.6 throw path clearance. The trajectory is sampled with the same
+	// gravity used by ComputeThrowAim. Only collisions within the small landing
+	// tolerance of the target's intended ground impact are accepted.
+	ThrowGravity = 800.0
+	ThrowPathStep = 0.04
+	ThrowPathLandingTolerance = 30.0
+	ThrowPathMaxTime = 4.0
 
 	ThrowableClasses = ["weapon_pipe_bomb", "weapon_molotov", "weapon_vomitjar"]
 	ThrowableSpawnClasses = ["weapon_pipe_bomb_spawn", "weapon_molotov_spawn", "weapon_vomitjar_spawn"]
@@ -3293,7 +3310,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	}
 	catch (e) {}
 
-	local g = 800.0;
+	local g = ::BotBrain.ThrowGravity;
 	local pitch = -30.0;
 	if (dist >= 1.0)
 	{
@@ -3383,48 +3400,107 @@ if ("BotBrainDebugOverride" in getroottable())
 	return false;
 };
 
+// 1.8.6: check the actual thrown arc, not the straight eye-to-target line.
+// A straight trace misses obstacles that only the arc hits (ceilings, overhangs)
+// and the old 120-unit near-target tolerance accepted walls that made the
+// throwable bounce back. Trace the ballistic arc segment by segment; a world
+// obstacle or a survivor anywhere before the landing point rejects the throw.
+// Infected/tank hits remain valid targets, and only a collision within the
+// landing tolerance of the intended target point is accepted as ground impact.
 ::BotBrain.HasClearThrow <- function (bot, targetPos)
 {
+	if (bot == null || !bot.IsValid() || targetPos == null)
+		return false;
+
 	local mask = ::BotBrain.TraceMask;
 	if (mask == 0)
-		return true;
-
-	local end = targetPos + Vector(0, 0, 25);
-	local tr = {
-		start = bot.EyePosition(),
-		end = end,
-		ignore = bot,
-		mask = mask
-	};
-	TraceLine(tr);
-
-	if (!tr.hit)
-		return true;
-
-	local ent = tr.enthit;
-	if (ent == null)
-		return false;
-	if (!ent.IsValid())
-		return false;
-
-	local cls = ent.GetClassname();
-	if (cls == "player")
 	{
-		local isSurv = false;
-		try { isSurv = ent.IsSurvivor(); } catch (e) { isSurv = true; }
-		return !isSurv; // tank/special infected is a valid target
+		::BotBrain.RefreshTraceMask();
+		mask = ::BotBrain.TraceMask;
 	}
-	if (cls == "infected" || cls == "witch")
-		return true;
+	if (mask == 0)
+		return false; // cannot verify the arc: do not throw
 
-	// A wall/prop very close to the target point is an acceptable ground impact.
+	local aim = ::BotBrain.ComputeThrowAim(bot, targetPos);
+	local eye = bot.EyePosition();
+	local dir = QAngle(aim.Pitch, aim.Yaw, 0).Forward();
+
+	local speed = 1000.0;
 	try
 	{
-		if (tr.pos != null && (tr.pos - targetPos).Length() <= 120.0)
-			return true;
+		local pv = Convars.GetFloat("player_throwforce");
+		if (pv != null && pv > 50.0)
+			speed = pv.tofloat();
 	}
 	catch (e) {}
-	return false;
+
+	local vx = dir.x * speed;
+	local vy = dir.y * speed;
+	local vz = dir.z * speed;
+	local hspeed = sqrt(vx * vx + vy * vy);
+	if (hspeed <= 1.0)
+		return false;
+
+	local dx = targetPos.x - eye.x;
+	local dy = targetPos.y - eye.y;
+	local tEnd = sqrt(dx * dx + dy * dy) / hspeed;
+	if (tEnd <= 0.001 || tEnd > ::BotBrain.ThrowPathMaxTime)
+		return false;
+
+	local grav = ::BotBrain.ThrowGravity;
+	local step = ::BotBrain.ThrowPathStep;
+	if (step < 0.01)
+		step = 0.01;
+
+	local t = 0.0;
+	local prev = eye;
+	while (t < tEnd)
+	{
+		local nt = t + step;
+		if (nt > tEnd)
+			nt = tEnd;
+
+		local pos = Vector(eye.x + vx * nt, eye.y + vy * nt,
+			eye.z + vz * nt - 0.5 * grav * nt * nt);
+		local tr = {
+			start = prev,
+			end = pos,
+			ignore = bot,
+			mask = mask
+		};
+		TraceLine(tr);
+
+		if (tr.hit)
+		{
+			local ent = tr.enthit;
+			if (ent != null && ent.IsValid())
+			{
+				local cls = ent.GetClassname();
+				if (cls == "player")
+				{
+					local isSurv = false;
+					try { isSurv = ent.IsSurvivor(); } catch (e2) { isSurv = true; }
+					if (isSurv)
+						return false; // teammate directly in the throw path
+					return true; // tank/special infected is a valid target
+				}
+				if (cls == "infected" || cls == "witch")
+					return true;
+			}
+
+			// Only the intended ground impact near the target point is okay.
+			if (tr.pos != null)
+			{
+				if ((tr.pos - targetPos).Length() <= ::BotBrain.ThrowPathLandingTolerance)
+					return true;
+			}
+			return false;
+		}
+
+		prev = pos;
+		t = nt;
+	}
+	return true;
 };
 
 ::BotBrain.FindHordeTarget <- function (bot, surv, bombs, minSafeDist)
