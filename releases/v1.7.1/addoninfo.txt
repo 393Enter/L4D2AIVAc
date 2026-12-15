@@ -1,0 +1,10 @@
+"AddonInfo"
+{
+	AddonTitle		"Bot Brain - Smarter Survivor Bots"
+	AddonVersion	"1.7.1"
+	AddonDescription	"Improves L4D2 survivor bots: hold G and move the mouse to mark a gas can or throwable for the nearest bot, then mark a drop point or choose the default generator/car; bots carry gas on their back and drop it beside the target (a survivor still has to pick it up and use the fuel point), follow the player, drop it to shove and kill nearby infected, then re-pick it; automatic gas fetching is removed. Also picks up and throws grenades, switches to melee or pistol when attacked while reloading, flees pipe bombs using connected nav areas, avoids shooting doomed commons without locking fire, retreats from and focus-fires Tanks while clearing nearby infected first, heals in saferooms below 70 health, skips unwanted sniper rifles and pitchforks while allowing the 30-round military sniper, follows the player closely, and picks up melee weapons."
+	AddonAuthor		"Bot Brain"
+	AddonSteamAppID	550
+
+	AddonContent_Script	1
+}
