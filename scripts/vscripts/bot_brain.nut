@@ -2,14 +2,17 @@
 //
 // 1.8.x "vanilla AI" mode (VanillaAIMode = true):
 // Ordinary bot movement and combat are left to the native AI. The active
-// overrides are explicit item tasks (G-wheel marked gas cans/throwables,
-// throwable pickup/use with ballistic path clearance and molotov/pipe-bomb
-// friendly-fire checks, secondary-weapon priority upgrades) plus unwanted
-// sniper/pitchfork avoidance
-// (AvoidUnwantedWeapons, separate from VanillaAIMode). Tank handling,
-// pipe-bomb handling, following, suppression, reload weapon switching and
-// saferoom self-healing are disabled by default and left to the native AI. The old implementations remain in this file and can
-// be re-enabled by setting VanillaAIMode = false (debugging only).
+// overrides are aggressive common-infected target acquisition (including
+// bile-attracted commons, excluding infected inside a pipe-bomb blast),
+// independent pipe-bomb avoidance, explicit item tasks (G-wheel marked gas
+// cans/throwables, throwable pickup/use with ballistic path clearance and
+// molotov/pipe-bomb friendly-fire checks, secondary-weapon priority upgrades)
+// plus unwanted sniper/pitchfork avoidance. Tank handling, following, the old
+// target-suppression manager, reload weapon switching and saferoom
+// self-healing are disabled by default and left to the native AI. The old
+// implementations remain in this file; VanillaAIMode=false re-enables the
+// tank/follow/reload/heal helpers, while the legacy suppression manager also
+// requires AggressiveTargetingEnabled=false.
 //
 // Active features:
 //   * Manual G wheel: hold G, move the mouse (up/right/left), release to confirm;
@@ -55,6 +58,17 @@
 //     conservative 450 (400-unit blast plus 50 margin). Bile jars are not
 //     checked. Unsafe targets are skipped during target selection and
 //     re-checked immediately before the attack is pressed.
+//   * 1.8.7 aggressive zombies and pipe-bomb exception: free bots are given a
+//     common-infected attack target within 1200 units when one is visible (this
+//     includes commons distracted/attracted by a bile jar, which native bots
+//     otherwise ignore). Infected inside a pipe-bomb blast radius are never
+//     selected. Pipe-bomb avoidance is enabled independently again, so bots
+//     abandon tasks and run out of the blast area. CommandABot cmd=0 only
+//     redirects the target; neither the fire button nor weapon choice is
+//     forced. Bots already aiming at a special infected/Tank/Witch are skipped
+//     so native high-priority combat is not interrupted. Controlled by
+//     AggressiveTargetingEnabled and PipeBombEvasionEnabled, both independent
+//     of VanillaAIMode.
 //   * 1.8.6 throw path clearance: HasClearThrow now checks the actual ballistic
 //     arc instead of the straight eye-to-target line. It samples the trajectory
 //     with the same throw speed/gravity used by ComputeThrowAim and traces each
@@ -75,13 +89,16 @@
 Msg("[Bot Brain] script loaded\n");
 
 ::BotBrain <- {
-	Version = "1.8.6"
+	Version = "1.8.7"
 	Debug = false
 
-	// 1.8.x: leave normal bot movement/combat to the native AI. Only explicit
-	// item tasks (G wheel, gas, throwables) and secondary priority upgrades
-	// remain active. Set false to restore the old tank/pipe-bomb/follow/
-	// suppression/reload-defense, sniper-avoidance and saferoom-heal helpers.
+	// 1.8.x: leave normal bot movement/combat to the native AI. Aggressive
+	// common targeting, pipe-bomb avoidance, item tasks and secondary priority
+	// are explicit overrides controlled separately. Set false to restore the
+	// old tank/follow/reload-defense, sniper-avoidance and saferoom-heal
+	// helpers. Aggressive targeting and pipe-bomb evasion keep precedence while
+	// their own flags are true; the legacy suppression manager only runs when
+	// AggressiveTargetingEnabled is also false.
 	VanillaAIMode = true
 
 	// 1.8.3: keep unwanted sniper/pitchfork avoidance active separately from
@@ -91,6 +108,17 @@ Msg("[Bot Brain] script loaded\n");
 	// 1.8.4: manage secondary-slot upgrades by exact tier comparison. Set false
 	// to stop the custom priority manager and restore native secondary pickup.
 	SecondaryPriorityEnabled = true
+
+	// 1.8.7: aggressively give free bots a common-infected attack target (also
+	// catches bile-attracted commons that native AI ignores). Targets inside a
+	// pipe bomb's blast radius are excluded. Set false to stop this targeting.
+	AggressiveTargetingEnabled = true
+
+	// 1.8.7: independently restore pipe-bomb avoidance (flee the blast area)
+	// even while VanillaAIMode is true. Set false to disable it.
+	PipeBombEvasionEnabled = true
+	AggressiveTargetRange = 1200.0
+	AggressiveTargetRefreshInterval = 0.75
 
 	Thinker = null
 	WheelThinker = null
@@ -155,6 +183,7 @@ Msg("[Bot Brain] script loaded\n");
 	PickupBlacklist = {}
 	RetreatFromBomb = {}
 	RedirectTargets = {}
+	AggressiveTargets = {}
 	TankOverrides = {}
 	LastBotHealth = {}
 	LastBotHurtAt = {}
@@ -1609,6 +1638,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	::BotBrain.PickupBlacklist = {};
 	::BotBrain.RetreatFromBomb = {};
 	::BotBrain.RedirectTargets = {};
+	::BotBrain.AggressiveTargets = {};
 	::BotBrain.TankOverrides = {};
 	::BotBrain.LastBotHealth = {};
 	::BotBrain.LastBotHurtAt = {};
@@ -1643,6 +1673,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	::BotBrain.GasAssistUnlocked = false;
 	::BotBrain.RetreatFromBomb = {};
 	::BotBrain.RedirectTargets = {};
+	::BotBrain.AggressiveTargets = {};
 	::BotBrain.TankOverrides = {};
 	::BotBrain.FollowLeashed = {};
 	::BotBrain.FollowNextCmd = {};
@@ -1917,7 +1948,17 @@ if ("BotBrainDebugOverride" in getroottable())
 	if (!::BotBrain.VanillaAIMode)
 	{
 		try { ::BotBrain.UpdateTankBehavior(surv, now); } catch (e) { ::BotBrain.ErrorOnce("tank_behavior", e); }
+	}
+	if (::BotBrain.PipeBombEvasionEnabled)
+	{
 		try { ::BotBrain.UpdatePipeBombEvasion(surv, now); } catch (e) { ::BotBrain.ErrorOnce("bomb_evade", e); }
+	}
+	if (::BotBrain.AggressiveTargetingEnabled)
+	{
+		try { ::BotBrain.UpdateAggressiveTargeting(surv, now); } catch (e) { ::BotBrain.ErrorOnce("aggressive_targeting", e); }
+	}
+	else if (!::BotBrain.VanillaAIMode)
+	{
 		try { ::BotBrain.UpdateSuppression(surv, now); } catch (e) { ::BotBrain.ErrorOnce("suppression", e); }
 	}
 	try { ::BotBrain.UpdateManualOrders(surv, now); } catch (e) { ::BotBrain.ErrorOnce("manual_orders", e); }
@@ -4554,7 +4595,7 @@ if ("BotBrainDebugOverride" in getroottable())
 // Pipe bomb avoidance
 // ---------------------------------------------------------------------------
 
-::BotBrain.FindNonDoomedCommon <- function (bot, bombs)
+::BotBrain.FindNonDoomedCommon <- function (bot, bombs, maxRange)
 {
 	local origin = bot.GetOrigin();
 	local eye = bot.EyePosition();
@@ -4562,7 +4603,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	local bestD = 1000000000.0;
 
 	local e = null;
-	while ((e = Entities.FindByClassnameWithin(e, "infected", origin, ::BotBrain.ThrowableRedirectRange)) != null)
+	while ((e = Entities.FindByClassnameWithin(e, "infected", origin, maxRange)) != null)
 	{
 		if (!e.IsValid())
 			continue;
@@ -5253,6 +5294,10 @@ if ("BotBrainDebugOverride" in getroottable())
 	}
 };
 
+// Legacy pipe-bomb-only target redirect. UpdateAggressiveTargeting supersedes
+// this manager whenever AggressiveTargetingEnabled is true (Tick then skips
+// this function). It remains available for the old suppression path when
+// aggressive targeting is disabled and VanillaAIMode is false.
 ::BotBrain.UpdateSuppression <- function (surv, now)
 {
 	local bombs = ::BotBrain.CollectPipeBombs();
@@ -5366,7 +5411,7 @@ if ("BotBrainDebugOverride" in getroottable())
 		if (!::BotBrain.IsDoomedByBombs(pos, bombs))
 			continue;
 
-		local target = ::BotBrain.FindNonDoomedCommon(bot, bombs);
+		local target = ::BotBrain.FindNonDoomedCommon(bot, bombs, ::BotBrain.ThrowableRedirectRange);
 		if (target == null)
 		{
 			// Do not lock the fire button. With no non-doomed target the bot
@@ -5375,6 +5420,250 @@ if ("BotBrainDebugOverride" in getroottable())
 		}
 
 		::BotBrain.IssueRedirectAttack(bot, target, now);
+	}
+};
+
+// ---------------------------------------------------------------------------
+// Aggressive common-infected targeting (1.8.7)
+// ---------------------------------------------------------------------------
+
+// True while the bot is looking directly at a special infected, Tank or Witch.
+// Those targets are handled by native high-priority combat (or the legacy tank
+// manager) and must not be pulled away by an aggressive common target.
+::BotBrain.IsAimingAtPriorityEnemy <- function (bot)
+{
+	local mask = ::BotBrain.TraceMask;
+	if (mask == 0)
+	{
+		::BotBrain.RefreshTraceMask();
+		mask = ::BotBrain.TraceMask;
+	}
+	if (mask == 0)
+		return false;
+
+	local eye = bot.EyePosition();
+	local tr = {
+		start = eye,
+		end = eye + bot.EyeAngles().Forward().Scale(2000.0),
+		ignore = bot,
+		mask = mask
+	};
+	TraceLine(tr);
+	if (!tr.hit)
+		return false;
+
+	local hit = tr.enthit;
+	if (hit == null || !hit.IsValid())
+		return false;
+
+	local cls = hit.GetClassname();
+	if (cls == "witch")
+		return true;
+	if (cls != "player")
+		return false;
+
+	local isSurv = false;
+	try { isSurv = hit.IsSurvivor(); } catch (e) { isSurv = true; }
+	if (isSurv)
+		return false;
+
+	local dead = false;
+	try { dead = hit.IsDead(); } catch (e2) { dead = false; }
+	return !dead;
+};
+
+// True while the bot is reviving/using something. Don't disturb native
+// revive/defibrillator/use actions with a new attack target.
+::BotBrain.IsHelpingOrUsing <- function (bot)
+{
+	local t = null;
+	try { t = NetProps.GetPropEntity(bot, "m_reviveTarget"); } catch (e) { t = null; }
+	if (t != null)
+		return true;
+	t = null;
+	try { t = NetProps.GetPropEntity(bot, "m_useActionTarget"); } catch (e2) { t = null; }
+	return t != null;
+};
+
+// Keep a current common target only while it is alive, in range, outside every
+// pipe bomb's blast radius and still visible. This makes the manager follow the
+// nearest visible common instead of shooting a wall after the target moves.
+::BotBrain.IsAggressiveTargetUsable <- function (bot, target, bombs)
+{
+	if (bot == null || !bot.IsValid() || target == null || !target.IsValid())
+		return false;
+
+	local cls = "";
+	try { cls = target.GetClassname(); } catch (e) { return false; }
+	if (cls != "infected")
+		return false;
+
+	local life = 0;
+	try { life = NetProps.GetPropInt(target, "m_lifeState"); } catch (e2) { life = 0; }
+	if (life != 0)
+		return false;
+
+	local pos = target.GetOrigin();
+	if (::BotBrain.Dist3D(bot.GetOrigin(), pos) > ::BotBrain.AggressiveTargetRange)
+		return false;
+	if (::BotBrain.IsDoomedByBombs(pos, bombs))
+		return false;
+
+	local mask = ::BotBrain.TraceMask;
+	if (mask != 0)
+	{
+		local tr = {
+			start = bot.EyePosition(),
+			end = pos + Vector(0, 0, 35),
+			ignore = bot,
+			mask = mask
+		};
+		TraceLine(tr);
+		if (tr.hit)
+		{
+			local hit = tr.enthit;
+			if (hit == null || !hit.IsValid() || hit != target)
+				return false;
+		}
+	}
+	return true;
+};
+
+::BotBrain.IssueAggressiveAttack <- function (bot, target, now)
+{
+	local idx = bot.GetEntityIndex();
+	local rec = null;
+	if (idx in ::BotBrain.AggressiveTargets)
+		rec = ::BotBrain.AggressiveTargets[idx];
+
+	// Refresh the same target occasionally so a completed action does not leave
+	// the native AI idle for the rest of the engagement.
+	if (rec != null && rec.Target == target &&
+		(now - rec.IssuedAt) < ::BotBrain.AggressiveTargetRefreshInterval)
+		return;
+
+	local targetChanged = (rec == null || rec.Target != target);
+	try
+	{
+		CommandABot({ cmd = 0, target = target, bot = bot });
+	}
+	catch (e)
+	{
+		::BotBrain.ErrorOnce("aggressive_cmd", e);
+	}
+
+	if (rec == null)
+		rec = { Bot = bot, Target = target, IssuedAt = now };
+	else
+	{
+		rec.Bot = bot;
+		rec.Target = target;
+		rec.IssuedAt = now;
+	}
+	::BotBrain.AggressiveTargets[idx] <- rec;
+
+	if (targetChanged)
+		::BotBrain.Log("aggressive: " + bot.GetPlayerName() +
+			" engaging a non-doomed common");
+};
+
+::BotBrain.ReleaseAggressiveTarget <- function (bot, canReset)
+{
+	if (bot == null || !bot.IsValid())
+		return;
+	local idx = bot.GetEntityIndex();
+	if (!(idx in ::BotBrain.AggressiveTargets))
+		return;
+
+	delete ::BotBrain.AggressiveTargets[idx];
+	if (canReset)
+	{
+		try { CommandABot({ cmd = 3, bot = bot }); } catch (e) {}
+	}
+};
+
+::BotBrain.UpdateAggressiveTargeting <- function (surv, now)
+{
+	if (surv == null)
+		return;
+
+	local bombs = [];
+	try { bombs = ::BotBrain.CollectPipeBombs(); } catch (e) { bombs = []; }
+	if (::BotBrain.TraceMask == 0)
+		::BotBrain.RefreshTraceMask();
+
+	local active = {};
+	foreach (b in surv.activeBots)
+	{
+		if (b != null && b.IsValid())
+			active[b.GetEntityIndex()] <- b;
+	}
+
+	local stale = [];
+	foreach (idx, rec in ::BotBrain.AggressiveTargets)
+	{
+		if (!(idx in active))
+			stale.append(idx);
+	}
+	foreach (idx in stale)
+		delete ::BotBrain.AggressiveTargets[idx];
+
+	foreach (bot in surv.activeBots)
+	{
+		if (bot == null || !bot.IsValid())
+			continue;
+
+		local idx = bot.GetEntityIndex();
+		local rec = null;
+		if (idx in ::BotBrain.AggressiveTargets)
+			rec = ::BotBrain.AggressiveTargets[idx];
+
+		local blocked = false;
+		if (!::BotBrain.IsIdleBot(bot))
+			blocked = true;
+		if (blocked == false && (idx in ::BotBrain.RetreatFromBomb))
+			blocked = true;
+		if (blocked == false && (idx in ::BotBrain.TankOverrides))
+			blocked = true;
+		if (blocked == false && (idx in ::BotBrain.RedirectTargets))
+			blocked = true;
+		if (blocked == false && ::BotBrain.IsHelpingOrUsing(bot))
+			blocked = true;
+		if (blocked == false && ::BotBrain.IsAimingAtPriorityEnemy(bot))
+			blocked = true;
+
+		if (blocked)
+		{
+			if (rec != null)
+			{
+				// Do not clear another task's movement command. When a revival,
+				// retreat or other override owns the bot, just drop our record.
+				local canReset = !(idx in ::BotBrain.Busy) &&
+					!(idx in ::BotBrain.RetreatFromBomb) &&
+					!(idx in ::BotBrain.TankOverrides) &&
+					!(idx in ::BotBrain.RedirectTargets) &&
+					!::BotBrain.IsHelpingOrUsing(bot);
+				::BotBrain.ReleaseAggressiveTarget(bot, canReset);
+			}
+			continue;
+		}
+
+		if (rec != null && ::BotBrain.IsAggressiveTargetUsable(bot, rec.Target, bombs))
+		{
+			::BotBrain.IssueAggressiveAttack(bot, rec.Target, now);
+			continue;
+		}
+
+		local target = ::BotBrain.FindNonDoomedCommon(bot, bombs,
+			::BotBrain.AggressiveTargetRange);
+		if (target != null)
+		{
+			::BotBrain.IssueAggressiveAttack(bot, target, now);
+			continue;
+		}
+
+		if (rec != null)
+			::BotBrain.ReleaseAggressiveTarget(bot, true);
 	}
 };
 
@@ -8108,6 +8397,7 @@ if ("BotBrainDebugOverride" in getroottable())
 	::BotBrain.PickupBlacklist = {};
 	::BotBrain.RetreatFromBomb = {};
 	::BotBrain.RedirectTargets = {};
+	::BotBrain.AggressiveTargets = {};
 	::BotBrain.TankOverrides = {};
 	::BotBrain.LastBotHealth = {};
 	::BotBrain.LastBotHurtAt = {};

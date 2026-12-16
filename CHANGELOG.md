@@ -1,5 +1,15 @@
 # 更新日志
 
+## 1.8.7
+
+- 新增普通感染者主动索敌 `UpdateAggressiveTargeting`：空闲机器人会锁定 1200 单位内、有视线的普通感染者并发送 `CommandABot({ cmd = 0, target = ... })`。这修复了原版 AI 不把被胆汁瓶吸引/分心的普通感染者当成攻击目标、机器人站在旁边不还手的问题。
+- 只接管普通感染者（`infected`）；正在瞄准特感、Tank 或 Witch 的机器人不会被强行转去攻击普通感染者，复活/使用物品、油桶/投掷物任务、被冻结和旧坦克/重定向管理器控制的机器人也不会被打断。武器选择、瞄准和开火仍由原版 AI 负责，模组只发送攻击目标。
+- 土雷例外：主动索敌不会选择任何土雷爆炸半径（400 + 50 余量）内的感染者；目标进入该范围时会被清空。旧的 `UpdateSuppression` 目标压制由本管理器取代。
+- 重新启用独立的土雷躲避 `UpdatePipeBombEvasion`，机器人会中止当前动作并离开爆炸范围。它不再受 `VanillaAIMode` 关闭，而由 `PipeBombEvasionEnabled` 控制。
+- 新增参数：`AggressiveTargetingEnabled`（默认 `true`）、`PipeBombEvasionEnabled`（默认 `true`）、`AggressiveTargetRange`（默认 1200）、`AggressiveTargetRefreshInterval`（默认 0.75 秒）。
+- 测试确认：5 个传送到前方的普通感染者让 3 个机器人获得攻击目标；在同一位置生成半径为 450 的土雷后目标全部清空，3 个机器人进入 `RetreatFromBomb` 并离开，1.5 秒内 9 个普通感染者总血量保持 450 不变；胆汁罐投出后启用主动索敌，3 个机器人获得普通感染者目标，2 秒内感染者从 17 个降到 16 个、总血量从 810 降到 780；编译统计 8486 行、165 个函数，启动无错误。
+- 1.8.6 的投掷路径检测、1.8.5 的投掷物友伤检查、1.8.4 的副武器优先级、1.8.3 的 unwanted 武器过滤和 G 轮盘/油桶逻辑保持不变。
+
 ## 1.8.6
 
 - 修复机器人向被障碍物挡住的目标投掷导致投掷物反弹的问题。`HasClearThrow` 不再做从眼睛到目标的直线检测，而是用与 `ComputeThrowAim` 相同的 `player_throwforce` 和重力（`ThrowGravity = 800`）计算实际抛射弧线，并按 `ThrowPathStep`（0.04 秒）分段做 `TraceLine`。

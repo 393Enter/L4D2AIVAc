@@ -1,6 +1,6 @@
 # L4D2AIVAc / Bot Brain
 
-用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.6**。
+用于《Left 4 Dead 2》的幸存者机器人增强 VScript 模组。当前版本：**1.8.7**。
 
 > **说明**：本项目部分代码由 AI 生成，本项目优化了AIbot的行为逻辑,因安装或使用引发的游戏崩溃、插件冲突等风险由使用者自行承担。
 
@@ -20,7 +20,7 @@
 | VPK | [`BotBrain.vpk`](BotBrain.vpk) | `Left 4 Dead 2\left4dead2\addons\BotBrain.vpk` |
 | 散装 VScript | [`scripts/vscripts/mapspawn_addon.nut`](scripts/vscripts/mapspawn_addon.nut) 和 [`scripts/vscripts/bot_brain.nut`](scripts/vscripts/bot_brain.nut) | `Left 4 Dead 2\left4dead2\scripts\vscripts\` |
 
-当前版本的完整归档：[`releases/v1.8.6/`](releases/v1.8.6/)
+当前版本的完整归档：[`releases/v1.8.7/`](releases/v1.8.7/)
 
 ## 导入游戏（二选一）
 
@@ -51,6 +51,15 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 
 本机当前示例路径：`D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\...`
 
+## 1.8.7 改动
+
+- **主动索敌、专打普通感染者**：空闲机器人会主动锁定 1200 单位内、有视线的普通感染者并交回游戏原生武器/射击系统处理，因此原版 AI 之前忽略的“被胆汁瓶吸引/分心的僵尸”也会被攻击。机器人有近战武器时会照常近战，有枪时会开枪。
+- **土雷例外**：主动索敌不会选择任何土雷爆炸半径（400 + 50 余量）内的感染者；已经在土雷旁的机器人会优先撤离。土雷躲避（`UpdatePipeBombEvasion`）重新启用并独立于 `VanillaAIMode`。
+- 正在瞄准特感、Tank 或 Witch 的机器人不会被强行拉去锁普通感染者；特殊感染者/坦克的优先战斗仍交给原版 AI。
+- 机器人正在复活/使用物品、执行油桶/投掷物等任务、被冻结或撤离土雷时，不会被主动索敌打断。
+- 参数：`AggressiveTargetingEnabled`（默认 `true`）、`PipeBombEvasionEnabled`（默认 `true`）、`AggressiveTargetRange`（默认 1200）、`AggressiveTargetRefreshInterval`（默认 0.75 秒）。这套目标是 `CommandABot` 的 `cmd = 0` 攻击目标指令；不强制开火键，也不强制切换武器。
+- 测试：场上有 5 个可见普通感染者时，3 个机器人全部获得攻击目标；在同一位置生成土雷后目标全部清空，3 个机器人进入撤离并离开，1.5 秒内可见感染者的血量没有下降。胆汁罐落地后启用主动索敌，3 个机器人获得普通感染者目标，2 秒内感染者总数从 17 降到 16、总血量从 810 降到 780。
+
 ## 1.8.6 改动
 
 - **修复投掷物被障碍物反弹**：投掷前不再只检查从眼睛到目标的直线，而是按与瞄准相同的 `player_throwforce` 和重力（800）计算并分段检查实际抛射弧线。墙、天花板、道具或其他幸存者出现在弧线上都会拒绝该目标。
@@ -75,7 +84,7 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 ## 1.8.3 改动
 
 - **恢复 unwanted 武器过滤**：新增 `AvoidUnwantedWeapons=true`，独立于 `VanillaAIMode`。机器人不再主动捡地上的 15 发猎枪、AWP、Scout 和草叉；若已经持有会自动丢弃并清除。30 发军用狙击不在此列。
-- 这次只恢复了 unwanted 武器过滤；1.8.0 停用的坦克、土雷、跟随、压制、换弹和安全屋自疗逻辑仍交还原版 AI。
+- 这次只恢复了 unwanted 武器过滤；1.8.0 停用的坦克、土雷、跟随、压制、换弹和安全屋自疗逻辑仍交还原版 AI。（土雷躲避和普通感染者主动索敌在 1.8.7 已重新启用。）
 
 ## 1.8.2 改动
 
@@ -111,13 +120,14 @@ VPK 内已经包含 `addoninfo.txt`、`scripts/vscripts/mapspawn_addon.nut` 和 
 
 ## 当前实际会接管的操作
 
+- **主动索敌（1.8.7）**：为可见的普通感染者发送攻击目标，包括被胆汁瓶吸引而分心的僵尸；土雷爆炸范围内的感染者不会被选中；土雷出现时机器人会撤离。
 - G 轮盘标记的油桶任务（取桶、背包携带、跟随玩家、近身感染者（190 单位）时放下/推开/清理/重捡、到点通过原生取桶/丢桶流程放下并恢复物理）
 - 自动捡投掷物并投掷、G 手动标记投掷物；投掷前会检查实际抛射路径上的障碍物/队友，燃烧瓶和土雷还会检查队友是否在伤害范围内（胆汁罐不检查友伤范围）
 - 副武器优先级（1.8.4）：只会在附近出现严格更高档的地面副武器时切换；同档/低档不换。原版 AI 不能自行捡地面副武器。
 - 近战武器：`sb_max_team_melee_weapons` 仍设为 4，让原生 AI 正常使用已经装备的近战武器；地面近战武器的拾取由上面的副武器优先级管理。
 - 不捡/清除 unwanted 武器：15 发猎枪、AWP、Scout 和草叉；30 发军用狙击仍允许
 
-除此之外，普通移动、战斗、坦克、土雷、跟随、目标选择、换弹武器选择和安全屋自疗均由原版 AI 处理。源码里的这些旧实现仍在，可通过把 `bot_brain.nut` 顶部 `VanillaAIMode` 改为 `false` 恢复，但不建议和其他 AI 插件同时使用。unwanted 武器过滤由独立的 `AvoidUnwantedWeapons` 开关控制，副武器优先级由 `SecondaryPriorityEnabled` 开关控制。
+除此之外，普通移动、坦克处理、跟随、换弹武器选择和安全屋自疗仍由原版 AI 处理；普通战斗中的目标选择现在由 1.8.7 的主动索敌额外接管普通感染者，武器、瞄准和开火仍由原版 AI 负责。模组会为主动索敌发送攻击目标指令，并会在土雷出现时发送撤离移动指令。源码里的旧坦克/跟随/换弹/自疗实现仍在，可通过把 `bot_brain.nut` 顶部 `VanillaAIMode` 改为 `false` 恢复；旧的目标压制还需要同时把 `AggressiveTargetingEnabled` 设为 `false`，否则由新的主动索敌取代。上述旧实现不建议和其他 AI 插件同时使用。`VanillaAIMode` 现已不再关闭 1.8.7 的主动索敌和土雷躲避；它们分别由 `AggressiveTargetingEnabled`、`PipeBombEvasionEnabled` 控制（默认 `true`）。unwanted 武器过滤由独立的 `AvoidUnwantedWeapons` 开关控制，副武器优先级由 `SecondaryPriorityEnabled` 开关控制。
 
 ## 注意事项
 
@@ -150,13 +160,14 @@ releases/v1.8.5/BotBrain.vpk
 releases/v1.8.5/addoninfo.txt
 releases/v1.8.5/scripts/vscripts/bot_brain.nut
 releases/v1.8.5/...
-releases/v1.8.6/BotBrain.vpk
-releases/v1.8.6/addoninfo.txt
-releases/v1.8.6/scripts/vscripts/bot_brain.nut
-releases/v1.8.6/scripts/vscripts/mapspawn_addon.nut
-releases/v1.8.6/README.md
+releases/v1.8.6/...
+releases/v1.8.7/BotBrain.vpk
+releases/v1.8.7/addoninfo.txt
+releases/v1.8.7/scripts/vscripts/bot_brain.nut
+releases/v1.8.7/scripts/vscripts/mapspawn_addon.nut
+releases/v1.8.7/README.md
 ```
 
-- 根目录文件 = 当前最新版 1.8.6
+- 根目录文件 = 当前最新版 1.8.7
 - `releases/v<版本>/` = 该版本的归档副本，不再修改
 - 每次新功能/修复都会同步根目录、新增 `releases/` 副本，并更新 `CHANGELOG.md` 和版本 tag（见 [`docs/RELEASING.md`](docs/RELEASING.md)）
